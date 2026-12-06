@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { makeRockTextures } from './proc.js?v=11';
+import { buildCoin } from './coins.js?v=11';
 
 // =====================================================================
 // Rarity tiers: how often they show up, and how hard the dig minigame is
@@ -175,9 +177,28 @@ const MATS = {
   blueglass: { color: 0x2f7fd0, metalness: 0,    roughness: 0.08, transparent: true, opacity: 0.75 },
   greenglass:{ color: 0x6fbf8f, metalness: 0,    roughness: 0.08, transparent: true, opacity: 0.6 }
 };
-function mat(name, extra) {
-  return new THREE.MeshStandardMaterial({ ...(MATS[name] || MATS.bronze), side: THREE.DoubleSide, ...(extra || {}) });
+// surface textures so pottery looks like clay, iron looks rusty, bronze has patina…
+const SURF = {
+  clay: ['#c07a4e', '#7a4426', 4], inkclay: ['#c49a72', '#8a6040', 4], bronze: ['#8a6a40', '#3f5a48', 5], patina: ['#6a8a62', '#2f3f2c', 5],
+  rust: ['#8a4a26', '#3a1e10', 6], iron: ['#5f574e', '#262220', 6], lead: ['#80828a', '#48494e', 5], bone: ['#ece2c8', '#a8987a', 3],
+  stone: ['#9a9286', '#5a544c', 4], flint: ['#7a6652', '#2e241c', 3], silver: ['#dadadc', '#86817a', 6], gold: ['#e8b838', '#a87a18', 8],
+  copper: ['#b8683e', '#5a3018', 6], steel: ['#a8a8a2', '#5c5c58', 6], faience: ['#46b8ae', '#1f6a64', 4], meteor: ['#4a4642', '#161412', 5]
+};
+const surfCache = {};
+function surf(name) {
+  if (!SURF[name]) return {};
+  if (!surfCache[name]) { const [b, d, sc] = SURF[name]; surfCache[name] = makeRockTextures(128, b, d, { scale: sc, seed: name.length * 3 + 1, cracks: name === 'clay' ? 0.03 : 0 }); }
+  const t = surfCache[name];
+  return { map: t.map, normalMap: t.normalMap, color: 0xffffff };
 }
+function mat(name, extra) {
+  if (name === 'blueglass' || name === 'greenglass') {
+    // ancient glass: translucent with a rainbow weathering sheen
+    return new THREE.MeshPhysicalMaterial({ color: MATS[name].color, roughness: 0.12, transmission: 0.6, thickness: 0.2, iridescence: 0.9, iridescenceIOR: 1.6, side: THREE.DoubleSide, ...(extra || {}) });
+  }
+  return new THREE.MeshStandardMaterial({ ...(MATS[name] || MATS.bronze), ...surf(name), side: THREE.DoubleSide, ...(extra || {}) });
+}
+const COIN_METAL = { bronze: 'bronze', patina: 'bronze', copper: 'copper', silver: 'silver', gold: 'gold', brass: 'brass', nickel: 'nickel' };
 function lathe(points, m, seg = 32) { return new THREE.Mesh(new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), seg), m); }
 
 function buildShape(f) {
@@ -186,17 +207,15 @@ function buildShape(f) {
   const add = (geo, mm, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(geo, mm || m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); g.add(o); return o; };
   switch (f.shape) {
     case 'coin': {
-      const r = 0.04;
-      add(new THREE.CylinderGeometry(r, r, r * 0.14, 40), m, 0, 0, 0, Math.PI / 2);
-      add(new THREE.TorusGeometry(r * 0.92, r * 0.06, 8, 40), m, 0, 0, r * 0.07);
-      add(new THREE.CylinderGeometry(r * 0.45, r * 0.5, r * 0.06, 24), m, 0, 0, r * 0.08, Math.PI / 2);
+      const c = buildCoin(f.id, COIN_METAL[f.mat] || 'bronze', 0.04);
+      g.add(c); g.rotation.x = -0.35;
       break;
     }
     case 'cap': add(new THREE.CylinderGeometry(0.03, 0.033, 0.012, 21), mat(f.mat, { flatShading: true }), 0, 0, 0, Math.PI / 2); break;
     case 'tab': add(new THREE.TorusGeometry(0.02, 0.005, 8, 20), m); add(new THREE.BoxGeometry(0.03, 0.02, 0.004), m, 0, -0.025, 0); break;
     case 'can': add(new THREE.CylinderGeometry(0.033, 0.033, 0.05, 24, 1, false), mat(f.mat, { flatShading: true })).scale.set(1, 1, 0.45); break;
     case 'nail': add(new THREE.CylinderGeometry(0.005, 0.003, 0.12, 6), m, 0, 0, 0, 0, 0, 0.5); add(new THREE.CylinderGeometry(0.012, 0.012, 0.004, 10), m, -0.03, 0.052, 0, 0, 0, 0.5); break;
-    case 'shard': add(new THREE.SphereGeometry(0.16, 16, 10, 0, 1.1, 1.1, 0.7), m); if (f.mat === 'inkclay') add(new THREE.BoxGeometry(0.06, 0.004, 0.002), mat('lead', { color: 0x1a1a1a }), 0.05, 0.02, 0.15); break;
+    case 'shard': add(new THREE.SphereGeometry(0.16, 24, 14, 0, 1.1, 1.1, 0.7), m); break;
     case 'toycar': {
       add(new THREE.BoxGeometry(0.1, 0.03, 0.045), m, 0, 0.02);
       add(new THREE.BoxGeometry(0.05, 0.025, 0.04), m, -0.005, 0.045);
@@ -248,8 +267,10 @@ function buildShape(f) {
     case 'pair': add(new THREE.TorusGeometry(0.018, 0.003, 10, 30), m, -0.022, 0, 0); add(new THREE.TorusGeometry(0.018, 0.003, 10, 30), m, 0.022, 0, 0, 0, 0.5, 0); add(new THREE.SphereGeometry(0.006, 10, 8), m, -0.022, -0.02, 0); add(new THREE.SphereGeometry(0.006, 10, 8), m, 0.022, -0.02, 0); break;
     case 'hoard': {
       g.add(lathe([[0, 0], [0.06, 0.005], [0.075, 0.05], [0.05, 0.1], [0.045, 0.11]], mat('clay')));
-      for (let i = 0; i < 14; i++) { const a = i * 2.4, r = 0.02 + (i % 4) * 0.012; add(new THREE.CylinderGeometry(0.018, 0.018, 0.004, 20), m, Math.cos(a) * r, 0.1 + (i % 3) * 0.006, Math.sin(a) * r, 0.3 * (i % 3), a, 0); }
-      for (let i = 0; i < 5; i++) add(new THREE.CylinderGeometry(0.018, 0.018, 0.004, 20), m, 0.09 + i * 0.01, 0.003, -0.02 + i * 0.012, 0.2, i, 0);
+      const cid = f.mat === 'gold' ? 'solidus' : 'roman', cm = f.mat === 'gold' ? 'gold' : 'silver';
+      const coin = (x, y, z, rx, ry) => { const c = buildCoin(cid, cm, 0.018); c.position.set(x, y, z); c.rotation.set(rx, ry, 0); g.add(c); };
+      for (let i = 0; i < 16; i++) { const a = i * 2.4, r = 0.012 + (i % 4) * 0.012; coin(Math.cos(a) * r, 0.1 + (i % 3) * 0.006, Math.sin(a) * r, 0.3 * (i % 3), a); }
+      for (let i = 0; i < 6; i++) coin(0.09 + i * 0.012, 0.003, -0.02 + i * 0.012, 0.2, i);
       break;
     }
     case 'crown': {
@@ -303,20 +324,23 @@ function applyMutations(g, muts) {
   if (!muts || !muts.length) return g;
   g.traverse(o => {
     if (!o.isMesh) return;
-    const m = o.material = o.material.clone();
+    o.material = Array.isArray(o.material) ? o.material.map(x => x.clone()) : o.material.clone();
+    for (const m of (Array.isArray(o.material) ? o.material : [o.material])) mutate(m);
+  });
+  function mutate(m) {
     for (const id of muts) {
       switch (id) {
         case 'corroded': m.color.lerp(new THREE.Color(0x4f6b4a), 0.6); m.roughness = Math.min(1, m.roughness + 0.3); m.metalness *= 0.5; break;
         case 'shiny':    m.roughness *= 0.3; m.metalness = Math.min(1, m.metalness + 0.3); m.emissive = new THREE.Color(0x222222); break;
         case 'pristine': m.roughness *= 0.5; m.color.offsetHSL(0, 0.05, 0.06); break;
         case 'ancient':  m.color.multiplyScalar(0.7); m.emissive = new THREE.Color(0x3a1f05); break;
-        case 'gilded':   m.color.set(0xd8a62a); m.metalness = 1; m.roughness = 0.2; break;
-        case 'crystal':  m.color.set(0x8ad8ff); m.metalness = 0; m.roughness = 0.02; m.transparent = true; m.opacity = 0.55; m.emissive = new THREE.Color(0x0a3550); break;
+        case 'gilded':   m.map = null; m.color.set(0xe8b838); m.metalness = 1; m.roughness = 0.22; m.roughnessMap = null; break;
+        case 'crystal':  m.map = null; m.color.set(0x8ad8ff); m.metalness = 0; m.roughness = 0.02; m.transparent = true; m.opacity = 0.55; m.emissive = new THREE.Color(0x0a3550); break;
         case 'cursed':   m.color.multiplyScalar(0.35); m.emissive = new THREE.Color(0x5a1a8a); m.emissiveIntensity = 0.9; break;
-        case 'radiant':  m.emissive = new THREE.Color(0xffd24a); m.emissiveIntensity = 1.3; break;
+        case 'radiant':  m.emissive = new THREE.Color(0xffc93a); m.emissiveIntensity = 0.55; break;
       }
     }
-  });
+  }
   if (muts.includes('twin')) {
     const c = g.clone();
     const box = new THREE.Box3().setFromObject(g);
