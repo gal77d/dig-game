@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=11';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=11';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=11';
-import { Retargeter } from './retarget.js?v=11';
-import { Arena } from './arena.js?v=11';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=11';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=11';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=12';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=12';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=12';
+import { Retargeter } from './retarget.js?v=12';
+import { Arena } from './arena.js?v=12';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=12';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=12';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================

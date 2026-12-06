@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=11';
-import { lazyThumb } from './matmodels.js?v=11';
+import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=12';
+import { lazyThumb } from './matmodels.js?v=12';
+import { ForgeScene } from './forgescene.js?v=12';
 
 // =====================================================================
 // Forge: put 3–4 materials in the crucible, play smelt → pour → hammer,
 // and get a random detector. Swords and shields come later.
 // =====================================================================
-let ctx;   // { save, persist, getCollection, setCollection, beep, toast, onEquip, findById, fmt }
+let ctx;
+let scene3d = null;   // { save, persist, getCollection, setCollection, beep, toast, onEquip, findById, fmt }
 
 export const DETECTOR_CLASSES = [
   { id: 'Pocket',     center: 4,  range: 22, zone: 0.00, luck: 0.00 },
@@ -74,36 +76,33 @@ const CSS = `
 .row2 button.gold{background:#e9c46a;color:#1d1a12}
 .eqTag{font-size:10px;font-weight:800;background:#e9c46a;color:#1d1a12;padding:2px 6px;border-radius:6px;margin-left:6px}
 
-/* forging minigames */
-#fg{position:fixed;inset:0;z-index:60;display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;background:radial-gradient(ellipse at 50% 70%,#3a1d0c 0%,#14100b 60%);touch-action:none;color:#f4f1ea}
-#fgStep{font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:#e9c46a;font-weight:800}
-#fgTitle{font-size:30px;font-weight:800}
-#fgHelp{font-size:15px;color:#cfc9bb;text-align:center;max-width:320px;min-height:40px}
-#fgStage{position:relative;width:min(86vw,360px);height:300px}
-#fgScore{font-size:22px;font-weight:800;min-height:28px}
-.thermo{position:absolute;left:50%;top:0;bottom:0;width:70px;margin-left:-35px;border-radius:35px;background:linear-gradient(#2a1a10,#120c08);box-shadow:inset 0 0 0 2px rgba(255,255,255,.08),0 0 40px rgba(255,90,30,.2);overflow:hidden}
-.thermo .band{position:absolute;left:0;right:0;background:rgba(120,230,100,.35);border-top:2px solid #8fe07a;border-bottom:2px solid #8fe07a}
-.thermo .heat{position:absolute;left:10px;right:10px;bottom:10px;border-radius:25px;background:linear-gradient(0deg,#ff3d00,#ffb300 70%,#fff3b0)}
-.thermo .needle{position:absolute;left:-6px;right:-6px;height:4px;background:#fff;box-shadow:0 0 10px #fff}
-.mold{position:absolute;left:50%;bottom:0;width:180px;height:240px;margin-left:-90px;border-radius:0 0 24px 24px;background:#1b1611;box-shadow:inset 0 0 0 3px #5a4a38;overflow:hidden}
-.mold .metal{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(0deg,#ff5a00,#ffb300 60%,#fff2b0);box-shadow:0 -6px 20px rgba(255,170,0,.6)}
-.mold .line{position:absolute;left:-10px;right:-10px;height:3px;background:#8fe07a;box-shadow:0 0 8px #8fe07a}
-.stream{position:absolute;left:50%;top:0;width:12px;margin-left:-6px;background:linear-gradient(#fff2b0,#ff9800);border-radius:6px;opacity:0;transition:opacity .1s}
-.anvil{position:absolute;left:50%;bottom:30px;width:240px;height:70px;margin-left:-120px;background:linear-gradient(#5b5f66,#2b2d31);clip-path:polygon(0 0,100% 0,88% 40%,70% 45%,70% 100%,30% 100%,30% 45%,12% 40%);}
-.ingot{position:absolute;left:50%;bottom:98px;width:150px;height:26px;margin-left:-75px;border-radius:6px;background:linear-gradient(#fff2b0,#ff8a00);box-shadow:0 0 30px rgba(255,140,0,.7);transition:transform .08s}
-.hbar{position:absolute;left:0;right:0;top:10px;height:34px;border-radius:10px;background:#1e1712;box-shadow:inset 0 0 0 2px rgba(255,255,255,.06);overflow:hidden}
-.hbar .sweet{position:absolute;top:0;bottom:0;left:44%;width:12%;background:rgba(120,230,100,.5)}
-.hbar .good{position:absolute;top:0;bottom:0;left:34%;width:32%;background:rgba(233,196,106,.18)}
+/* forging minigames: the 3D smithy fills the screen, controls sit at the edges */
+#fg{position:fixed;inset:0;z-index:60;display:none;flex-direction:column;align-items:center;gap:6px;padding:calc(env(safe-area-inset-top) + 18px) 20px 20px;background:#0c0907;touch-action:none;color:#f4f1ea;overflow:hidden}
+#fg>*:not(canvas){position:relative;z-index:1}
+#fgStep{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#e9c46a;font-weight:800;text-shadow:0 2px 8px #000}
+#fgTitle{font-size:30px;font-weight:800;text-shadow:0 3px 14px #000}
+#fgHelp{font-size:14px;color:#e8e3d6;text-align:center;max-width:320px;text-shadow:0 2px 8px #000;background:rgba(0,0,0,.35);padding:6px 10px;border-radius:10px}
+#fgStage{position:absolute!important;inset:0;pointer-events:none}
+#fgScore{position:absolute!important;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 36px);text-align:center;font-size:30px;font-weight:900;text-shadow:0 3px 14px #000}
+.gauge{position:absolute;right:16px;top:30%;height:42%;width:38px;border-radius:19px;background:rgba(10,8,6,.75);box-shadow:inset 0 0 0 2px rgba(255,255,255,.12),0 6px 24px rgba(0,0,0,.5);overflow:hidden}
+.gauge .band{position:absolute;left:0;right:0;background:rgba(120,230,100,.4);border-top:2px solid #8fe07a;border-bottom:2px solid #8fe07a}
+.gauge .heat{position:absolute;left:7px;right:7px;bottom:7px;border-radius:12px;background:linear-gradient(0deg,#ff3d00,#ffb300 70%,#fff3b0);box-shadow:0 0 14px rgba(255,140,0,.8)}
+.gauge .needle{position:absolute;left:-4px;right:-4px;height:4px;background:#fff;box-shadow:0 0 10px #fff}
+.gauge .metal{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(0deg,#ff5a00,#ffb300 60%,#fff2b0);box-shadow:0 -6px 20px rgba(255,170,0,.6)}
+.gauge .line{position:absolute;left:-6px;right:-6px;height:3px;background:#8fe07a;box-shadow:0 0 8px #8fe07a}
+.gaugeLbl{position:absolute;right:8px;top:calc(30% - 24px);width:54px;text-align:center;font-size:11px;font-weight:800;color:#cfc9bb;text-shadow:0 1px 4px #000}
+.hbar{position:absolute;left:20px;right:20px;bottom:calc(env(safe-area-inset-bottom) + 96px);height:38px;border-radius:12px;background:rgba(20,15,11,.8);box-shadow:inset 0 0 0 2px rgba(255,255,255,.08),0 6px 24px rgba(0,0,0,.5);overflow:hidden}
+.hbar .sweet{position:absolute;top:0;bottom:0;left:44%;width:12%;background:rgba(120,230,100,.55)}
+.hbar .good{position:absolute;top:0;bottom:0;left:34%;width:32%;background:rgba(233,196,106,.2)}
 .hbar .mk{position:absolute;top:-3px;bottom:-3px;width:4px;margin-left:-2px;background:#fff;box-shadow:0 0 8px #fff}
-.spark{position:absolute;width:5px;height:5px;border-radius:50%;background:#ffd37a;box-shadow:0 0 6px #ffb300;pointer-events:none}
-.hits{position:absolute;left:0;right:0;top:56px;text-align:center;font-size:15px;color:#cfc9bb}
+.hits{position:absolute;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 144px);text-align:center;font-size:15px;font-weight:700;color:#f4f1ea;text-shadow:0 2px 8px #000}
 
 /* result */
-#fgResult{display:none;flex-direction:column;align-items:center;gap:10px;width:100%;max-width:380px}
-#fgResult img{width:220px;height:220px;object-fit:contain;filter:drop-shadow(0 10px 30px rgba(255,170,60,.35))}
-#fgResult .q{font-size:13px;font-weight:800;padding:4px 10px;border-radius:8px;color:#1d1a12}
-#fgResult .nm{font-size:24px;font-weight:800;text-align:center}
-#fgResult .panel2{width:100%}
+#fgResult{position:absolute!important;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);display:none;flex-direction:column;align-items:stretch;gap:8px;padding:16px;background:rgba(20,19,15,.78);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:20px;border:1px solid rgba(255,255,255,.08);animation:cardUp .5s cubic-bezier(.2,1.3,.4,1)}
+#fgResult .q{align-self:flex-start;font-size:12px;font-weight:800;padding:3px 10px;border-radius:8px;color:#1d1a12}
+#fgResult .nm{font-size:22px;font-weight:800}
+#fgResult .panel2{margin:0;padding:10px 14px}
+#fgResult .stat{padding:3px 0}
 `;
 
 export function initForge(c) {
@@ -327,6 +326,8 @@ async function startForging() {
   crucible = [];
   $('fg').style.display = 'flex';
   $('fgResult').style.display = 'none';
+  if (!scene3d) scene3d = new ForgeScene($('fg'));
+  scene3d.start(used.map(c => MATERIALS[c.idx].color));
   ['fgStep', 'fgTitle', 'fgHelp', 'fgStage', 'fgScore'].forEach(i => $(i).style.display = '');
   const maxTier = Math.max(...used.map(c => MATERIALS[c.idx].tier));
   const hard = 1 + maxTier * 0.08;
@@ -357,13 +358,14 @@ function grade(s) { return s > 0.85 ? 'Perfect!' : s > 0.65 ? 'Great' : s > 0.4 
 // 1. Smelt: hold to heat, release to cool. Keep the needle in the green.
 function smelt(hard) {
   return new Promise(async resolve => {
-    const s = stage('Step 1 of 3', 'Smelt', 'Hold to heat, let go to cool. Keep the white line in the green.');
-    s.innerHTML = '<div class="thermo"><div class="band"></div><div class="heat"></div><div class="needle"></div></div>';
+    const s = stage('Step 1 of 3', 'Smelt', 'Hold to pump the bellows, let go to cool. Keep the heat in the green.');
+    scene3d.setStage('smelt');
+    s.innerHTML = '<div class="gaugeLbl">HEAT</div><div class="gauge"><div class="band"></div><div class="heat"></div><div class="needle"></div></div>';
     const band = s.querySelector('.band'), heat = s.querySelector('.heat'), needle = s.querySelector('.needle');
-    const H = 300, inp = holdInput();
+    const inp = holdInput();
     let temp = 0.2, vel = 0, bandC = 0.6, bandT = 0.6, inside = 0, t = 0, last = performance.now();
     const bandW = 0.22 / hard, dur = 6;
-    await wait(400);
+    await wait(500);
     (function loop(now) {
       const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
       vel += (inp.down ? 1.6 : -1.3) * dt; vel *= 0.96; temp = Math.max(0, Math.min(1, temp + vel * dt));
@@ -372,43 +374,44 @@ function smelt(hard) {
       bandC += (bandT - bandC) * dt * 1.2;
       const inBand = Math.abs(temp - bandC) < bandW / 2;
       if (inBand) inside += dt;
-      band.style.bottom = ((bandC - bandW / 2) * H) + 'px'; band.style.height = (bandW * H) + 'px';
-      heat.style.height = Math.max(8, temp * (H - 20)) + 'px';
-      needle.style.bottom = (temp * H - 2) + 'px';
-      $('fgScore').textContent = `${Math.ceil(dur - t)}s`;
+      scene3d.setHeat(temp, inBand);
+      band.style.bottom = ((bandC - bandW / 2) * 100) + '%'; band.style.height = (bandW * 100) + '%';
+      heat.style.height = `calc(${Math.max(4, temp * 100)}% - 14px)`;
+      needle.style.bottom = `calc(${temp * 100}% - 2px)`;
+      $('fgScore').textContent = `${Math.ceil(dur - t)}`;
       if (t < dur) requestAnimationFrame(loop);
-      else { inp.off(); const sc = inside / dur; $('fgScore').textContent = grade(sc); setTimeout(() => resolve(sc), 700); }
+      else { inp.off(); const sc = inside / dur; $('fgScore').textContent = grade(sc); setTimeout(() => resolve(sc), 800); }
     })(last);
   });
 }
 
-// 2. Pour: hold to pour the metal, let go at the green line.
+// 2. Pour: hold to tip the crucible, let go at the green line.
 function pour(hard) {
   return new Promise(async resolve => {
-    const s = stage('Step 2 of 3', 'Pour', 'Hold to pour. Let go exactly on the green line. Do not overflow!');
-    s.innerHTML = '<div class="stream"></div><div class="mold"><div class="metal"></div><div class="line"></div></div>';
-    const metal = s.querySelector('.metal'), line = s.querySelector('.line'), stream = s.querySelector('.stream');
-    const target = 0.55 + Math.random() * 0.3; const H = 240;
-    line.style.bottom = (target * H) + 'px';
+    const s = stage('Step 2 of 3', 'Pour', 'Hold to tip the crucible. Let go when the mold reaches the green line. Do not overflow!');
+    scene3d.setStage('pour');
+    s.innerHTML = '<div class="gaugeLbl">MOLD</div><div class="gauge"><div class="metal"></div><div class="line"></div></div>';
+    const metal = s.querySelector('.metal'), line = s.querySelector('.line');
+    const target = 0.55 + Math.random() * 0.3;
+    line.style.bottom = (target * 100) + '%';
     let fill = 0, rate = 0, started = false, done = false, last = performance.now();
     const inp = holdInput();
-    await wait(300);
+    await wait(900);
     (function loop(now) {
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
       if (inp.down) { started = true; rate = Math.min(0.55 * hard, rate + dt * 0.9 * hard); }
       else rate = Math.max(0, rate - dt * 2.5);
       fill += rate * dt;
-      stream.style.opacity = inp.down ? 1 : 0;
-      stream.style.height = inp.down ? (300 - fill * H) + 'px' : '0';
-      metal.style.height = Math.min(1, fill) * H + 'px';
+      scene3d.setPour(rate, fill);
+      metal.style.height = Math.min(1, fill) * 100 + '%';
       if (started && !inp.down && rate === 0 && !done) {
         done = true; inp.off();
         const err = Math.abs(fill - target);
         const sc = fill > 1 ? 0 : Math.max(0, 1 - err * 5);
         $('fgScore').textContent = fill > 1 ? 'Overflow!' : grade(sc);
-        setTimeout(() => resolve(sc), 800); return;
+        setTimeout(() => resolve(sc), 900); return;
       }
-      if (fill > 1.05 && !done) { done = true; inp.off(); $('fgScore').textContent = 'Overflow!'; setTimeout(() => resolve(0), 800); return; }
+      if (fill > 1.05 && !done) { done = true; inp.off(); scene3d.setPour(0, fill); $('fgScore').textContent = 'Overflow!'; setTimeout(() => resolve(0), 900); return; }
       requestAnimationFrame(loop);
     })(last);
   });
@@ -418,8 +421,9 @@ function pour(hard) {
 function hammer(hard) {
   return new Promise(async resolve => {
     const s = stage('Step 3 of 3', 'Hammer', 'Tap when the white marker is on the green. Four strikes.');
-    s.innerHTML = '<div class="hbar"><div class="good"></div><div class="sweet"></div><div class="mk"></div></div><div class="hits"></div><div class="anvil"></div><div class="ingot"></div>';
-    const mk = s.querySelector('.mk'), hits = s.querySelector('.hits'), ingot = s.querySelector('.ingot');
+    scene3d.setStage('hammer');
+    s.innerHTML = '<div class="hits"></div><div class="hbar"><div class="good"></div><div class="sweet"></div><div class="mk"></div></div>';
+    const mk = s.querySelector('.mk'), hits = s.querySelector('.hits');
     let x = 0, dir = 1, strikes = [], last = performance.now(), locked = false;
     const speed = 0.9 * hard;
     const fg = $('fg');
@@ -429,24 +433,18 @@ function hammer(hard) {
       const d = Math.abs(x - 0.5);
       const sc = d < 0.06 ? 1 : d < 0.16 ? 0.7 : d < 0.3 ? 0.35 : 0;
       strikes.push(sc);
+      scene3d.strike(sc);
       hits.textContent = strikes.map(v => v === 1 ? 'Perfect' : v >= 0.7 ? 'Great' : v > 0 ? 'Good' : 'Miss').join(' · ');
-      ctx.beep(sc === 1 ? 1400 : sc > 0 ? 900 : 300, 0.08, 0.2, 'square');
-      ingot.style.transform = `scaleY(${0.9 - strikes.length * 0.05}) scaleX(${1 + strikes.length * 0.04})`;
-      for (let i = 0; i < 14; i++) {
-        const p = el('div', 'spark'); s.append(p);
-        const ang = Math.random() * Math.PI, v = 60 + Math.random() * 120;
-        p.style.left = (s.clientWidth / 2) + 'px'; p.style.bottom = '124px';
-        p.animate([{ transform: 'translate(0,0)', opacity: 1 }, { transform: `translate(${Math.cos(ang) * v}px,${-Math.sin(ang) * v}px)`, opacity: 0 }], { duration: 450 + Math.random() * 300, easing: 'ease-out' }).onfinish = () => p.remove();
-      }
-      locked = true; setTimeout(() => locked = false, 250);
+      setTimeout(() => ctx.beep(sc === 1 ? 1400 : sc > 0 ? 900 : 300, 0.09, 0.22, 'square'), 200);
+      locked = true; setTimeout(() => locked = false, 420);
       if (strikes.length >= 4) {
         fg.removeEventListener('pointerdown', tap);
         const sc4 = strikes.reduce((a, b) => a + b, 0) / 4;
-        $('fgScore').textContent = grade(sc4);
-        setTimeout(() => resolve(sc4), 800);
+        setTimeout(() => { $('fgScore').textContent = grade(sc4); }, 300);
+        setTimeout(() => resolve(sc4), 1100);
       }
     };
-    await wait(300);
+    await wait(900);
     fg.addEventListener('pointerdown', tap);
     (function loop(now) {
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -501,7 +499,9 @@ function buildDetector(used, p, score) {
 function showResult(det) {
   ['fgStep', 'fgTitle', 'fgHelp', 'fgStage', 'fgScore'].forEach(i => $(i).style.display = 'none');
   const r = $('fgResult'); r.innerHTML = ''; r.style.display = 'flex';
-  const img = el('img'); img.src = detectorImage(det);
+  const model = buildDetectorModel(det); model.position.z = 0; const holder = new THREE.Group();
+  model.position.set(0, 0, -0.62); holder.add(model); holder.rotation.set(0.25, 0, -0.5); holder.scale.setScalar(0.7);
+  scene3d.showResult(holder);
   const q = el('div', 'q', det.quality); q.style.background = det.qcolor;
   const cur = currentDetector();
   const diff = (a, b, f = x => x) => { const d = a - b; return d === 0 ? '' : `<span style="color:${d > 0 ? '#8fe07a' : '#ff8a7a'};font-size:12px"> ${d > 0 ? '▲' : '▼'}${f(Math.abs(d))}</span>`; };
@@ -517,8 +517,8 @@ function showResult(det) {
   eq.onclick = () => { ctx.save.equipped = det.id; ctx.persist(); ctx.onEquip(det); close(); };
   const keep = el('button', 'tab', 'Keep in storage'); keep.style.padding = '12px 18px';
   keep.onclick = close;
-  function close() { $('fg').style.display = 'none'; renderForge(); }
-  r.append(img, q, el('div', 'nm', det.name), box, eq, keep);
+  function close() { $('fg').style.display = 'none'; scene3d.stop(); renderForge(); }
+  r.append(q, el('div', 'nm', det.name), box, eq, keep);
   [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => ctx.beep(f, 0.22, 0.14, 'triangle'), i * 110));
 }
 
