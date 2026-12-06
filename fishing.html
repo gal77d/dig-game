@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>דיג</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:system-ui,-apple-system,sans-serif;background:#0b2033;color:#eaf4ff;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none}
+button{font:inherit;border:none;border-radius:14px;font-weight:800;color:#082033;background:#ffd166;padding:14px 28px;font-size:19px}
+
+#start{position:fixed;inset:0;z-index:30;background:linear-gradient(#0e3a5c,#0b2033);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center}
+#start h1{font-size:44px}
+#start p{line-height:1.6;opacity:.9;max-width:340px}
+#err{color:#ff8a7a;font-size:15px}
+
+#scene{position:fixed;inset:0;display:flex;flex-direction:column}
+#sky{height:30%;background:linear-gradient(#7ec8f2,#cdeeff);position:relative}
+#sun{position:absolute;top:18%;left:14%;width:56px;height:56px;border-radius:50%;background:#ffe27a;box-shadow:0 0 40px #ffe27a}
+#water{flex:1;background:linear-gradient(#2a8bc4,#0d4c78 60%,#082c47);position:relative;overflow:hidden}
+#float{position:absolute;left:50%;width:22px;height:34px;transform:translate(-50%,-50%);display:none}
+#float .top{height:50%;background:#ff4d4d;border-radius:11px 11px 0 0}
+#float .bot{height:50%;background:#fff;border-radius:0 0 11px 11px}
+#ripple{position:absolute;left:50%;width:60px;height:14px;border:2px solid rgba(255,255,255,.6);border-radius:50%;transform:translate(-50%,-50%);display:none}
+#line{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+
+#hud{position:fixed;top:0;left:0;right:0;padding:12px 14px;display:flex;justify-content:space-between;align-items:flex-start;z-index:5;text-shadow:0 1px 4px rgba(0,0,0,.5)}
+#dist{font-size:28px;font-weight:900}
+#bag{font-size:16px;font-weight:700;background:rgba(0,0,0,.25);padding:6px 12px;border-radius:12px}
+
+#msg{position:fixed;top:30%;left:0;right:0;transform:translateY(-50%);text-align:center;font-size:28px;font-weight:900;z-index:6;text-shadow:0 2px 8px rgba(0,0,0,.6);padding:0 16px}
+#sub{position:fixed;top:30%;left:0;right:0;margin-top:30px;text-align:center;font-size:17px;z-index:6;opacity:.95;text-shadow:0 1px 6px rgba(0,0,0,.6);padding:0 16px}
+
+#fight{position:fixed;left:14px;right:14px;bottom:150px;z-index:6;display:none;flex-direction:column;gap:10px}
+.barWrap{background:rgba(0,0,0,.35);border-radius:10px;height:20px;overflow:hidden;position:relative}
+.barWrap span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800}
+#tension{height:100%;width:0;background:#5cd65c;transition:background .2s}
+#pullBox{display:flex;justify-content:space-between;align-items:center;font-size:44px;height:56px}
+#pullBox div{opacity:.15;transition:opacity .15s}
+#pullBox div.on{opacity:1}
+#tiltMeter{position:relative;height:18px;background:rgba(0,0,0,.35);border-radius:9px}
+#tiltDot{position:absolute;top:50%;width:22px;height:22px;border-radius:50%;background:#fff;transform:translate(50%,-50%);right:50%}
+#tiltMid{position:absolute;top:0;bottom:0;right:50%;width:2px;background:rgba(255,255,255,.4)}
+
+#reel{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);width:110px;height:110px;border-radius:50%;font-size:17px;z-index:7;display:none;background:#ffd166;box-shadow:0 6px 0 #c99a2e}
+#reel.down{transform:translateX(-50%) translateY(4px);box-shadow:0 2px 0 #c99a2e}
+
+#catch{position:fixed;inset:0;z-index:20;background:rgba(5,20,35,.9);display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center}
+#catch .big{font-size:110px;animation:pop .5s}
+#catch .t{font-size:28px;font-weight:900}
+#catch .w{font-size:20px;opacity:.9}
+@keyframes pop{0%{transform:scale(0) rotate(-40deg)}70%{transform:scale(1.2)}100%{transform:scale(1)}}
+
+#gear{position:fixed;bottom:22px;right:16px;z-index:8;background:rgba(0,0,0,.3);color:#fff;padding:10px 14px;font-size:20px}
+#settings{position:fixed;inset:0;z-index:25;background:rgba(5,20,35,.95);display:none;flex-direction:column;gap:14px;padding:24px;justify-content:center}
+#settings label{display:flex;justify-content:space-between;font-size:15px}
+#settings input[type=range]{width:100%}
+#live{font-size:14px;opacity:.8;text-align:center}
+</style>
+</head>
+<body>
+
+<div id="start">
+  <h1>🎣 דיג</h1>
+  <p>הטלפון הוא החכה.<br>
+  הנף קדימה כדי לזרוק את החוט.<br>
+  כשדג נוגס, משוך את הטלפון למעלה.<br>
+  בזמן המאבק: הטה נגד הכיוון שהדג מושך והחזק את כפתור הגלגלת.</p>
+  <button id="startBtn">התחל לדוג</button>
+  <div id="err"></div>
+</div>
+
+<div id="scene">
+  <div id="sky"><div id="sun"></div></div>
+  <div id="water">
+    <div id="ripple"></div>
+    <div id="float"><div class="top"></div><div class="bot"></div></div>
+    <canvas id="line"></canvas>
+  </div>
+</div>
+
+<div id="hud">
+  <div id="dist"></div>
+  <div id="bag">🐟 0</div>
+</div>
+
+<div id="msg"></div>
+<div id="sub"></div>
+
+<div id="fight">
+  <div id="pullBox"><div id="pullR">➡️</div><div id="pullL">⬅️</div></div>
+  <div id="tiltMeter"><div id="tiltMid"></div><div id="tiltDot"></div></div>
+  <div class="barWrap"><div id="tension"></div><span>מתח בחוט</span></div>
+  <div class="barWrap"><div id="reelProg" style="height:100%;width:0;background:#4fb3ff"></div><span id="reelTxt">מרחק</span></div>
+</div>
+
+<button id="reel">גלגלת</button>
+<button id="gear">⚙️</button>
+
+<div id="catch">
+  <div class="big" id="cIcon">🐟</div>
+  <div class="t" id="cName"></div>
+  <div class="w" id="cWeight"></div>
+  <button id="cBtn">לדוג שוב</button>
+</div>
+
+<div id="settings">
+  <label><span>רגישות הנפה (זריקה)</span><span id="lCast"></span></label>
+  <input type="range" id="sCast" min="100" max="600" step="10">
+  <label><span>רגישות משיכה (לתפוס דג)</span><span id="lHook"></span></label>
+  <input type="range" id="sHook" min="80" max="500" step="10">
+  <label><span>הפוך כיוון הטיה</span><input type="checkbox" id="sFlip"></label>
+  <div id="live">סיבוב: 0 | הטיה: 0</div>
+  <button id="closeSet">סגור</button>
+</div>
+
+<script>
+// ================= הגדרות =================
+const settings = { cast: 250, hook: 200, flip: false };
+try { Object.assign(settings, JSON.parse(localStorage.getItem('fishSettings') || '{}')); } catch (e) {}
+function saveSettings() { try { localStorage.setItem('fishSettings', JSON.stringify(settings)); } catch (e) {} }
+
+let caughtCount = 0;
+try { caughtCount = parseInt(localStorage.getItem('fishCount') || '0', 10) || 0; } catch (e) {}
+
+const FISH = [
+  { icon: '🐟', name: 'דג קטן',      min: 0.2, max: 1.2,  chance: 40, power: 0.7 },
+  { icon: '🐠', name: 'דג טרופי',    min: 0.3, max: 1.5,  chance: 25, power: 0.8 },
+  { icon: '🐡', name: 'אבו נפחא',    min: 0.5, max: 2.5,  chance: 15, power: 1.0 },
+  { icon: '🦑', name: 'דיונון',      min: 1,   max: 5,    chance: 9,  power: 1.2 },
+  { icon: '🦈', name: 'כריש',        min: 20,  max: 80,   chance: 5,  power: 1.7 },
+  { icon: '🐋', name: 'לוויתן',      min: 500, max: 2000, chance: 2,  power: 2.0 },
+  { icon: '👢', name: 'מגף ישן',     min: 0.5, max: 1,    chance: 4,  power: 0.5 }
+];
+
+const $ = id => document.getElementById(id);
+
+// ================= חיישנים =================
+let grav = null;
+let rot = 0;            // מהירות סיבוב (°/s)
+let tilt = 0;           // הטיה ימינה (+) / שמאלה (-), בערך -1..1
+let lastGySign = 1;
+let totalAcc = 0;
+
+function onMotion(e) {
+  const aig = e.accelerationIncludingGravity;
+  if (!aig || aig.x == null) return;
+  if (!grav) grav = { x: aig.x, y: aig.y, z: aig.z };
+  grav.x += (aig.x - grav.x) * 0.15;
+  grav.y += (aig.y - grav.y) * 0.15;
+  grav.z += (aig.z - grav.z) * 0.15;
+
+  const acc = e.acceleration;
+  if (acc && acc.x != null) totalAcc = Math.hypot(acc.x, acc.y, acc.z);
+  else totalAcc = Math.hypot(aig.x - grav.x, aig.y - grav.y, aig.z - grav.z);
+
+  const r = e.rotationRate || {};
+  rot = Math.hypot(r.alpha || 0, r.beta || 0, r.gamma || 0);
+
+  const gLen = Math.hypot(grav.x, grav.y, grav.z) || 1;
+  if (Math.abs(grav.y) > 1.5) lastGySign = grav.y > 0 ? 1 : -1;
+  let t = (-grav.x * lastGySign) / gLen;
+  if (settings.flip) t = -t;
+  tilt = Math.max(-1, Math.min(1, t));
+
+  onSensor();
+}
+
+// ================= סאונד =================
+let audioCtx = null;
+function noise(dur, freq, vol, sweepTo) {
+  if (!audioCtx) return;
+  try {
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * dur, audioCtx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+    const src = audioCtx.createBufferSource(); src.buffer = buf;
+    const f = audioCtx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 1.2;
+    if (sweepTo) f.frequency.exponentialRampToValueAtTime(sweepTo, audioCtx.currentTime + dur);
+    const g = audioCtx.createGain(); g.gain.value = vol;
+    src.connect(f).connect(g).connect(audioCtx.destination); src.start();
+  } catch (e) {}
+}
+function beep(freq, dur, vol) {
+  if (!audioCtx) return;
+  try {
+    const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+    o.frequency.value = freq; g.gain.value = vol;
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    o.connect(g).connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + dur);
+  } catch (e) {}
+}
+const sndCast   = () => noise(0.6, 2500, 0.6, 400);
+const sndSplash = () => noise(0.4, 600, 0.9);
+const sndNibble = () => beep(300, 0.08, 0.2);
+const sndBite   = () => { beep(220, 0.25, 0.5); noise(0.3, 500, 0.8); };
+const sndClick  = () => beep(1400, 0.02, 0.08);
+const sndSnap   = () => { noise(0.15, 3000, 1); beep(120, 0.3, 0.4); };
+const sndWin    = () => { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => beep(f, 0.2, 0.3), i * 110)); };
+function vib(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
+
+// ================= מצב המשחק =================
+// ready → casting → waiting → bite → fight → (catch | lost) → ready
+let state = 'ready';
+let stateTime = 0;
+let castPeak = 0;
+let castDist = 0;
+let fishDist = 0;
+let biteAt = 0;
+let nibbles = [];
+let fish = null;
+let tension = 0;
+let pullDir = 1;
+let pulling = false;
+let phaseEnd = 0;
+let reeling = false;
+let lastClick = 0;
+let lastPullVib = 0;
+
+function setState(s) { state = s; stateTime = performance.now(); }
+function say(m, s) { $('msg').textContent = m || ''; $('sub').textContent = s || ''; }
+
+function goReady() {
+  setState('ready');
+  $('float').style.display = 'none';
+  $('ripple').style.display = 'none';
+  $('fight').style.display = 'none';
+  $('reel').style.display = 'none';
+  $('dist').textContent = '';
+  say('🎣 הנף קדימה כדי לזרוק', 'החזק את הטלפון כמו חכה והנף בחדות');
+}
+
+function onSensor() {
+  const now = performance.now();
+  const dt = now - stateTime;
+
+  if ($('settings').style.display === 'flex') {
+    $('live').textContent = `סיבוב: ${Math.round(rot)} | הטיה: ${tilt.toFixed(2)}`;
+  }
+
+  if (state === 'ready') {
+    if (dt > 600 && rot > settings.cast) {
+      setState('casting');
+      castPeak = rot;
+    }
+  } else if (state === 'casting') {
+    castPeak = Math.max(castPeak, rot);
+    if (dt > 250) doCast();
+  } else if (state === 'waiting') {
+    // משיכה מוקדמת מדי מבריחה את הדג
+    if (dt > 800 && (rot > settings.hook || totalAcc > 12)) {
+      say('😬 משכת מוקדם מדי', 'הדג נבהל. חכה לנשיכה האמיתית');
+      vib(80);
+      setTimeout(goReady, 1600);
+      setState('lost');
+    }
+  } else if (state === 'bite') {
+    if (rot > settings.hook || totalAcc > 12) startFight();
+  }
+}
+
+function doCast() {
+  // מרחק לפי עוצמת ההנפה
+  const p = Math.min(1, (castPeak - settings.cast * 0.8) / 600);
+  castDist = Math.round(8 + Math.max(0, p) * 42);
+  fishDist = castDist;
+  sndCast(); vib(40);
+  say('', '');
+  setState('flying');
+  animateFloatIn(() => {
+    sndSplash();
+    setState('waiting');
+    $('dist').textContent = castDist + ' מ׳';
+    say('⏳ מחכים לדג...', 'אל תזוז. כשהמצוף שוקע: משוך למעלה!');
+    // נשיכה אמיתית אחרי 3-9 שניות, לפניה כמה ניקורים מטעים
+    const wait = 3000 + Math.random() * 6000;
+    biteAt = performance.now() + wait;
+    nibbles = [];
+    const n = Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) nibbles.push(performance.now() + 800 + Math.random() * (wait - 1200));
+  });
+}
+
+let floatY = 0, floatTarget = 0, floatAnim = null;
+function floatYForDist(d) {
+  const h = $('water').clientHeight;
+  return h * (0.95 - Math.min(1, d / 55) * 0.85);
+}
+function animateFloatIn(done) {
+  const f = $('float');
+  f.style.display = 'block';
+  const h = $('water').clientHeight;
+  const target = floatYForDist(castDist);
+  const t0 = performance.now();
+  floatAnim = { done, t0, from: h + 40, to: target };
+}
+
+function startFight() {
+  setState('fight');
+  fish = pickFish();
+  tension = 25;
+  pulling = true;
+  pullDir = Math.random() < 0.5 ? -1 : 1;
+  phaseEnd = performance.now() + 1500 + Math.random() * 1500;
+  vib([60, 40, 60]);
+  beep(660, 0.12, 0.3);
+  $('fight').style.display = 'flex';
+  $('reel').style.display = 'block';
+  say('🐟 דג על החכה!', 'הטה נגד הכיוון שהוא מושך, וגלגל כשהוא נח');
+}
+
+function pickFish() {
+  const total = FISH.reduce((s, f) => s + f.chance, 0);
+  let r = Math.random() * total;
+  for (const f of FISH) { r -= f.chance; if (r <= 0) return f; }
+  return FISH[0];
+}
+
+function endFight(win) {
+  $('fight').style.display = 'none';
+  $('reel').style.display = 'none';
+  reeling = false;
+  if (win) {
+    setState('caught');
+    caughtCount++;
+    try { localStorage.setItem('fishCount', caughtCount); } catch (e) {}
+    $('bag').textContent = '🐟 ' + caughtCount;
+    const w = fish.min + Math.random() * (fish.max - fish.min);
+    $('cIcon').textContent = fish.icon;
+    $('cName').textContent = 'תפסת ' + fish.name + '!';
+    $('cWeight').textContent = w < 10 ? w.toFixed(1) + ' ק״ג' : Math.round(w) + ' ק״ג';
+    $('catch').style.display = 'flex';
+    sndWin(); vib([100, 50, 100, 50, 300]);
+    say('', '');
+  } else {
+    setState('lost');
+    say(tension >= 100 ? '💥 החוט נקרע!' : '🌊 הדג ברח', 'נסה שוב');
+    if (tension >= 100) sndSnap();
+    vib(300);
+    setTimeout(goReady, 1800);
+  }
+}
+
+// ================= לולאת משחק =================
+let lastT = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - lastT) / 1000);
+  lastT = now;
+
+  // אנימציית מצוף עף למים
+  if (floatAnim) {
+    const k = Math.min(1, (now - floatAnim.t0) / 700);
+    floatY = floatAnim.from + (floatAnim.to - floatAnim.from) * (1 - Math.pow(1 - k, 3));
+    if (k >= 1) { const d = floatAnim.done; floatAnim = null; d(); }
+  }
+
+  let bob = Math.sin(now / 400) * 3;
+
+  if (state === 'waiting') {
+    if (nibbles.length && now > nibbles[0]) {
+      nibbles.shift();
+      sndNibble(); vib(25);
+      bobKick = now;
+    }
+    if (now > biteAt) {
+      setState('bite');
+      sndBite(); vib([200, 50, 200]);
+      say('❗ משוך עכשיו!', '');
+      bobKick = now;
+    }
+  }
+  if (state === 'bite') {
+    bob = 22; // המצוף שוקע
+    if (now - stateTime > 1300) {
+      say('🌊 איחרת', 'הדג לקח את הפיתיון וברח');
+      setState('lost');
+      setTimeout(goReady, 1600);
+    }
+  }
+  if (now - bobKick < 250) bob += 10;
+
+  if (state === 'fight') updateFight(now, dt);
+
+  if (state === 'waiting' || state === 'bite' || state === 'fight' || floatAnim) {
+    const f = $('float'), rp = $('ripple');
+    if (state === 'fight') floatY = floatYForDist(fishDist);
+    const targetX = state === 'fight' && pulling ? 50 + pullDir * 18 : 50;
+    floatX += (targetX - floatX) * Math.min(1, dt * 4);
+    const x = floatX;
+    f.style.left = x + '%';
+    f.style.top = (floatY + bob) + 'px';
+    rp.style.left = x + '%';
+    rp.style.top = (floatY + 12) + 'px';
+    rp.style.display = floatAnim ? 'none' : 'block';
+  }
+
+  drawLine();
+  requestAnimationFrame(loop);
+}
+let bobKick = 0;
+let floatX = 50;
+
+function updateFight(now, dt) {
+  // החלפת שלב: הדג מושך / נח
+  if (now > phaseEnd) {
+    pulling = !pulling;
+    if (pulling) {
+      pullDir = Math.random() < 0.5 ? -1 : 1;
+      phaseEnd = now + (1200 + Math.random() * 1800);
+      vib(120);
+    } else {
+      phaseEnd = now + (900 + Math.random() * 1600);
+    }
+  }
+
+  const power = fish.power;
+  const correct = pulling && (tilt * pullDir < -0.22);
+  let dT = 0;
+  if (reeling) dT += 22 * power;
+  if (pulling) dT += correct ? -30 : 18 * power;
+  else dT -= 30;
+  if (pulling) dT += 12 * power;
+  tension = Math.max(0, Math.min(100, tension + dT * dt));
+
+  if (reeling) {
+    fishDist -= dt * (pulling ? 1.6 : 4.5) / Math.sqrt(power);
+    if (now - lastClick > 90) { sndClick(); lastClick = now; }
+  } else if (pulling) {
+    fishDist += dt * 1.6 * power;
+  }
+
+  if (pulling && now - lastPullVib > 450) { vib(40); lastPullVib = now; }
+
+  // תצוגה
+  $('pullR').className = pulling && pullDir === 1 ? 'on' : '';
+  $('pullL').className = pulling && pullDir === -1 ? 'on' : '';
+  $('tiltDot').style.right = (50 + tilt * 45) + '%';
+  const tb = $('tension');
+  tb.style.width = tension + '%';
+  tb.style.background = tension > 75 ? '#ff4d4d' : tension > 45 ? '#ffb84d' : '#5cd65c';
+  const prog = Math.max(0, Math.min(1, 1 - fishDist / castDist));
+  $('reelProg').style.width = (prog * 100) + '%';
+  $('dist').textContent = Math.max(0, fishDist).toFixed(1) + ' מ׳';
+
+  if (pulling) say(pullDir === 1 ? '➡️ הדג מושך ימינה' : '⬅️ הדג מושך שמאלה',
+                   correct ? '✔ טוב! תחזיק את ההטיה' : (pullDir === 1 ? 'הטה את הטלפון שמאלה!' : 'הטה את הטלפון ימינה!'));
+  else say('😮‍💨 הדג נח', 'עכשיו! תחזיק את הגלגלת');
+
+  if (tension >= 100) endFight(false);
+  else if (fishDist <= 0) endFight(true);
+  else if (fishDist > castDist + 15) endFight(false);
+}
+
+// ================= ציור החוט =================
+const lc = $('line'), lctx = lc.getContext('2d');
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  lc.width = lc.clientWidth * dpr; lc.height = lc.clientHeight * dpr;
+}
+window.addEventListener('resize', resize);
+function drawLine() {
+  const dpr = window.devicePixelRatio || 1;
+  lctx.clearRect(0, 0, lc.width, lc.height);
+  const f = $('float');
+  if (f.style.display !== 'block') return;
+  const fx = (parseFloat(f.style.left) / 100) * lc.width;
+  const fy = (parseFloat(f.style.top) || 0) * dpr;
+  const bx = lc.width / 2, by = lc.height;
+  const sag = state === 'fight' ? 10 + (100 - tension) * 0.6 : 60;
+  lctx.strokeStyle = 'rgba(255,255,255,.8)';
+  lctx.lineWidth = 1.5 * dpr;
+  lctx.beginPath();
+  lctx.moveTo(bx, by);
+  lctx.quadraticCurveTo((bx + fx) / 2 + sag * dpr * 0.3, (by + fy) / 2 + sag * dpr, fx, fy);
+  lctx.stroke();
+}
+
+// ================= כפתורים =================
+const reelBtn = $('reel');
+function reelOn(e) { e.preventDefault(); reeling = true; reelBtn.classList.add('down'); }
+function reelOff(e) { e && e.preventDefault(); reeling = false; reelBtn.classList.remove('down'); }
+reelBtn.addEventListener('touchstart', reelOn, { passive: false });
+reelBtn.addEventListener('touchend', reelOff, { passive: false });
+reelBtn.addEventListener('touchcancel', reelOff, { passive: false });
+reelBtn.addEventListener('mousedown', reelOn);
+window.addEventListener('mouseup', reelOff);
+
+$('cBtn').addEventListener('click', () => { $('catch').style.display = 'none'; goReady(); });
+
+$('gear').addEventListener('click', () => { $('settings').style.display = 'flex'; });
+$('closeSet').addEventListener('click', () => { $('settings').style.display = 'none'; });
+
+function bind(id, lid, key) {
+  const s = $(id); s.value = settings[key]; $(lid).textContent = settings[key];
+  s.addEventListener('input', () => { settings[key] = parseFloat(s.value); $(lid).textContent = s.value; saveSettings(); });
+}
+bind('sCast', 'lCast', 'cast');
+bind('sHook', 'lHook', 'hook');
+$('sFlip').checked = settings.flip;
+$('sFlip').addEventListener('change', () => { settings.flip = $('sFlip').checked; saveSettings(); });
+
+$('startBtn').addEventListener('click', async () => {
+  try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+  if (typeof DeviceMotionEvent === 'undefined') { $('err').textContent = 'הדפדפן לא תומך בחיישני תנועה'; return; }
+  if (typeof DeviceMotionEvent.requestPermission === 'function') {
+    try {
+      const r = await DeviceMotionEvent.requestPermission();
+      if (r !== 'granted') { $('err').textContent = 'צריך לאשר חיישני תנועה. רענן ונסה שוב.'; return; }
+    } catch (e) { $('err').textContent = 'שגיאה: ' + e.message; return; }
+  }
+  window.addEventListener('devicemotion', onMotion);
+  try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (e) {}
+  $('start').style.display = 'none';
+  $('bag').textContent = '🐟 ' + caughtCount;
+  resize();
+  goReady();
+  setTimeout(() => { if (!grav) say('⚠️ אין נתונים מהחיישנים', 'בדוק שהדף פתוח ב־https'); }, 2000);
+});
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
