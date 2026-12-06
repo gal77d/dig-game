@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=19';
-import { lazyThumb } from './matmodels.js?v=19';
-import { ForgeScene } from './forgescene.js?v=19';
-import { makeFindMesh } from './items.js?v=19';
-import { buildMaterialModel } from './matmodels.js?v=19';
+import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=20';
+import { lazyThumb } from './matmodels.js?v=20';
+import { ForgeScene } from './forgescene.js?v=20';
+import { makeFindMesh } from './items.js?v=20';
+import { buildMaterialModel } from './matmodels.js?v=20';
 
 // =====================================================================
 // Forge: put 3–4 materials in the crucible, play smelt → pour → hammer,
@@ -13,11 +13,23 @@ import { buildMaterialModel } from './matmodels.js?v=19';
 let ctx;
 let scene3d = null;   // { save, persist, getCollection, setCollection, beep, toast, onEquip, findById, fmt }
 
+// 12 detector classes. The first four come from how much material you use.
+// The rest are rare: they only become possible with powerful materials
+// (high average power, a rare-enough best material, and a lot of units),
+// and even then the odds are low.
 export const DETECTOR_CLASSES = [
-  { id: 'Pocket',     center: 4,  range: 22, zone: 0.00, luck: 0.00 },
-  { id: 'Field',      center: 9,  range: 26, zone: 0.03, luck: 0.03 },
-  { id: 'Pro',        center: 15, range: 31, zone: 0.06, luck: 0.06 },
-  { id: 'Deepseeker', center: 22, range: 37, zone: 0.10, luck: 0.10 }
+  { id: 'Pocket',            center: 4,  range: 22,  zone: 0.00, luck: 0.00, color: '#a8a395' },
+  { id: 'Field',             center: 9,  range: 26,  zone: 0.03, luck: 0.03, color: '#9cc97a' },
+  { id: 'Pro',               center: 15, range: 31,  zone: 0.06, luck: 0.06, color: '#5fc4b0' },
+  { id: 'Deepseeker',        center: 22, range: 37,  zone: 0.10, luck: 0.10, color: '#7fb3e6' },
+  { id: 'Excavator',         center: 18, range: 44,  zone: 0.14, luck: 0.15, color: '#7fb3e6', minPower: 2.2, minTier: 2, minUnits: 14, rarity: 0.5 },
+  { id: 'Relic Hunter',      center: 20, range: 52,  zone: 0.18, luck: 0.22, color: '#b57cff', minPower: 2.8, minTier: 3, minUnits: 16, rarity: 0.35 },
+  { id: 'Archaeon',          center: 22, range: 60,  zone: 0.22, luck: 0.30, color: '#b57cff', minPower: 3.4, minTier: 4, minUnits: 18, rarity: 0.25 },
+  { id: 'Titan Sweep',       center: 28, range: 70,  zone: 0.26, luck: 0.40, color: '#f4a261', minPower: 4.0, minTier: 4, minUnits: 24, rarity: 0.18 },
+  { id: 'Starseeker',        center: 24, range: 82,  zone: 0.30, luck: 0.55, color: '#f4a261', minPower: 4.8, minTier: 5, minUnits: 20, rarity: 0.12 },
+  { id: 'Voidcaller',        center: 26, range: 95,  zone: 0.34, luck: 0.70, color: '#ff4f81', minPower: 5.6, minTier: 5, minUnits: 22, rarity: 0.08 },
+  { id: 'Celestial Eye',     center: 28, range: 110, zone: 0.38, luck: 0.90, color: '#ff4f81', minPower: 6.8, minTier: 6, minUnits: 24, rarity: 0.05 },
+  { id: 'Primordial Oracle', center: 32, range: 130, zone: 0.45, luck: 1.20, color: '#fff27a', minPower: 8.5, minTier: 6, minUnits: 28, rarity: 0.03 }
 ];
 const QUALITY = [
   { min: 0,    label: 'Poor',       mult: 0.7,  color: '#a8a395' },
@@ -57,6 +69,8 @@ const CSS = `
 .cbar i{flex:1;height:8px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden;display:block}
 .cbar i em{display:block;height:100%;background:linear-gradient(90deg,#e9c46a,#f4a261)}
 .cbar b{width:38px;text-align:right;font-variant-numeric:tabular-nums}
+.cbar.locked span{color:#6f6a5e;width:auto;flex:none}
+.cbar .need{flex:1;text-align:right;font-style:normal;font-size:11px;color:#6f6a5e}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{font-size:11px;font-weight:800;padding:3px 8px;border-radius:7px;background:rgba(255,255,255,.1)}
 .bigBtn{width:100%;padding:17px;border-radius:16px;font-size:18px;font-weight:800;background:linear-gradient(180deg,#f0cf7a,#d9a83e);color:#1d1a12;box-shadow:0 6px 20px rgba(233,168,62,.25)}
@@ -192,12 +206,14 @@ function renderForge() {
 function preview() {
   const units = crucible.reduce((s, c) => s + c.qty, 0);
   const avg = units ? crucible.reduce((s, c) => s + MATERIALS[c.idx].mult * c.qty, 0) / units : 0;
-  const w = DETECTOR_CLASSES.map(k => Math.exp(-Math.pow((units - k.center) / 4.5, 2)));
+  const maxTier = crucible.length ? Math.max(...crucible.map(c => MATERIALS[c.idx].tier)) : -1;
+  const unlocked = DETECTOR_CLASSES.map(k => !k.minPower || (avg >= k.minPower && maxTier >= k.minTier && units >= k.minUnits));
+  const w = DETECTOR_CLASSES.map((k, i) => !units || !unlocked[i] ? 0 : (k.rarity || 1) * Math.exp(-Math.pow((units - k.center) / (k.minPower ? 7 : 4.5), 2)));
   const tw = w.reduce((a, b) => a + b, 0) || 1;
-  const chances = w.map(x => x / tw);
+  const chances = w.map(x => units ? x / tw : 0);
   const traits = {};
   crucible.forEach(c => MATERIALS[c.idx].traits.forEach(t => traits[t] = (traits[t] || 0) + c.qty / units));
-  return { units, avg, chances, traits };
+  return { units, avg, maxTier, unlocked, chances, traits };
 }
 
 function renderDetectorTab(body) {
@@ -233,7 +249,17 @@ function renderDetectorTab(body) {
   info.append(el('div', 'stat', `<span>Material units</span><b>${p.units}</b>`));
   info.append(el('div', 'stat', `<span>Power (average)</span><b>×${p.avg.toFixed(2)}</b>`));
   DETECTOR_CLASSES.forEach((k, i) => {
-    info.append(el('div', 'cbar', `<span>${k.id}</span><i><em style="width:${Math.round(p.chances[i] * 100)}%"></em></i><b>${p.units ? Math.round(p.chances[i] * 100) : 0}%</b>`));
+    if (p.unlocked[i]) {
+      const pc = p.chances[i] * 100;
+      const txt = !p.units ? '0%' : pc > 0 && pc < 1 ? '<1%' : Math.round(pc) + '%';
+      info.append(el('div', 'cbar', `<span style="color:${k.color}">${k.id}</span><i><em style="width:${pc.toFixed(1)}%"></em></i><b>${txt}</b>`));
+    } else {
+      const need = [];
+      if (p.avg < k.minPower) need.push(`power ×${k.minPower}`);
+      if (p.maxTier < k.minTier) need.push(`a ${MAT_TIERS[k.minTier].label} material`);
+      if (p.units < k.minUnits) need.push(`${k.minUnits}+ units`);
+      info.append(el('div', 'cbar locked', `<span>🔒 ${k.id}</span><em class="need">Needs ${need.join(', ')}</em>`));
+    }
   });
   const tr = Object.keys(p.traits);
   if (tr.length) {
@@ -490,9 +516,9 @@ function buildDetector(used, p, score) {
   const cls = DETECTOR_CLASSES[ci];
   const q = [...QUALITY].reverse().find(q => score >= q.min);
   const P = p.avg * q.mult * (0.9 + Math.random() * 0.2);
-  let range = cls.range * (0.8 + 0.2 * P);
-  let zone = cls.zone + 0.035 * (P - 1);
-  let luck = cls.luck + 0.06 * (P - 1);
+  let range = cls.range * (0.85 + 0.075 * Math.min(P, 10));
+  let zone = cls.zone + 0.02 * (P - 1);
+  let luck = cls.luck + 0.04 * (P - 1);
   for (const [t, share] of Object.entries(p.traits)) {
     if (t === 'reach') range *= 1 + 0.18 * share;
     if (t === 'fortune') luck += 0.3 * share;
@@ -507,7 +533,7 @@ function buildDetector(used, p, score) {
     name: `${q.label} ${m1.base} ${cls.id} Detector`,
     cls: cls.id, quality: q.label, qcolor: q.color,
     color: m1.color, color2: m2.color, glow: Math.max(...used.map(c => MATERIALS[c.idx].tier)) >= 4,
-    range: Math.round(Math.min(140, range)),
+    range: Math.round(Math.min(240, range)),
     zone: +Math.min(0.9, Math.max(0, zone)).toFixed(3),
     luck: +Math.min(3, Math.max(0, luck)).toFixed(3),
     traits: Object.keys(p.traits),
@@ -569,7 +595,7 @@ export function detectorImage(d) {
   inner.position.z = -0.62;                     // centre the long detector
   const g = new THREE.Group(); g.add(inner);
   g.rotation.set(0.35, -0.9, -0.55);
-  g.scale.setScalar(1.15);
+  g.scale.setScalar(0.9);
   ps.add(g); pr.render(ps, pc); ps.remove(g);
   return (imgCache[d.id] = pr.domElement.toDataURL());
 }
@@ -591,6 +617,26 @@ export function buildDetectorModel(d) {
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.02, 12, 40), accent); ring.rotation.x = Math.PI / 2; ring.scale.set(1, 0.75, 1);
   const web = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.008, 32), black); web.scale.set(1, 1, 0.75);
   coil.add(ring, web); coil.position.z = 1.28;
+  const ci = Math.max(0, DETECTOR_CLASSES.findIndex(c => c.id === d.cls));
+  coil.scale.setScalar(0.9 + ci * 0.05);
+  if (ci >= 4) {           // second outer ring
+    const r2 = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.012, 10, 48), main); r2.rotation.x = Math.PI / 2; r2.scale.set(1, 0.75, 1); coil.add(r2);
+  }
+  if (ci >= 6) {           // glowing halo ring in the class colour
+    const cc = new THREE.Color(DETECTOR_CLASSES[ci].color);
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.008, 8, 64), new THREE.MeshStandardMaterial({ color: cc, emissive: cc, emissiveIntensity: 2.2 }));
+    halo.rotation.x = Math.PI / 2; halo.scale.set(1, 0.75, 1); coil.add(halo);
+  }
+  if (ci >= 8) {           // crystal antenna on the control box
+    const cc = new THREE.Color(DETECTOR_CLASSES[ci].color);
+    const ant = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.16, 6), new THREE.MeshStandardMaterial({ color: cc, emissive: cc, emissiveIntensity: 1.6, roughness: 0.1 }));
+    ant.position.set(0, 0.16, 0.08); g.add(ant);
+  }
+  if (ci >= 10) {          // energy core under the coil
+    const cc = new THREE.Color(DETECTOR_CLASSES[ci].color);
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 12), new THREE.MeshStandardMaterial({ color: cc, emissive: cc, emissiveIntensity: 3 }));
+    core.position.y = 0.02; coil.add(core);
+  }
   g.userData.coil = coil; g.add(coil);
   return g;
 }
