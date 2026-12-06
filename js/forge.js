@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=13';
-import { lazyThumb } from './matmodels.js?v=13';
-import { ForgeScene } from './forgescene.js?v=13';
+import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=14';
+import { lazyThumb } from './matmodels.js?v=14';
+import { ForgeScene } from './forgescene.js?v=14';
 
 // =====================================================================
 // Forge: put 3–4 materials in the crucible, play smelt → pour → hammer,
@@ -24,7 +24,7 @@ const QUALITY = [
   { min: 0.7,  label: 'Masterwork', mult: 1.2,  color: '#b57cff' },
   { min: 0.88, label: 'Perfect',    mult: 1.35, color: '#fff27a' }
 ];
-export const STARTER = { id: 'starter', name: 'Starter Detector', cls: 'Field', quality: 'Basic', color: '#3b3d40', color2: '#d9a21b', range: 26, zone: 0, luck: 0, traits: [], value: 0, tier: 0 };
+export const STARTER = { id: 'starter', name: 'Starter Detector', cls: 'Field', quality: 'Basic', color: '#3b3d40', color2: '#d9a21b', range: 34, zone: 0, luck: 0, traits: [], value: 0, tier: 0 };
 
 const CSS = `
 .ov{position:fixed;inset:0;z-index:47;display:none;flex-direction:column;background:#14130f;padding-top:env(safe-area-inset-top);color:#f4f1ea}

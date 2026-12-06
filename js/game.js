@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=13';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=13';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=13';
-import { Retargeter } from './retarget.js?v=13';
-import { Arena } from './arena.js?v=13';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=13';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=13';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=14';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=14';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=14';
+import { Retargeter } from './retarget.js?v=14';
+import { Arena } from './arena.js?v=14';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=14';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=14';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -227,7 +227,7 @@ function tweakStyle() {
 // you can dig up your own copy. What you already dug is remembered on your phone.
 // =====================================================================
 const CELL = 50;                       // metres
-const DENSITY = 0.12;                  // chance a cell has something at a given time
+const DENSITY = 0.22;                  // chance a cell has something at a given time
 const SCAN_RADIUS = 320;
 const M_PER_DEG_LAT = 110540, M_PER_DEG_LON = 111320 * Math.cos(toRad(31.5));   // fixed for everyone
 function h32(a, b, c) {
@@ -1185,8 +1185,10 @@ function updateDetector(now) {
 
   if (!started) { setHint('Tap "Start detecting" to switch on the detector.'); return; }
 
-  let best = null, bestD = Infinity;
-  for (const it of items) { const d = distM(player, it.pos); if (d < bestD) { bestD = d; best = it; } }
+  let best = null, bestD = Infinity, around = 0;
+  for (const it of items) { const d = distM(player, it.pos); if (d < bestD) { bestD = d; best = it; } if (d < 150) around++; }
+  // how many things are buried within 150 m (no direction — you still have to find them)
+  $('zoneInfo').innerHTML = `${currentDetector().range} m detector · <b>${around}</b> buried within 150 m`;
 
   const det = currentDetector();
   const range = boosted ? det.range * 1.9 : det.range;
@@ -1201,7 +1203,7 @@ function updateDetector(now) {
     setHint(s > 0.55 ? 'Strong signal. Move slowly toward the beeping.' : dir > 0.6 ? 'Getting a signal this way. Keep going.' : 'Faint signal nearby. Sweep left and right.');
   } else {
     s = 0.02 + Math.random() * 0.03;                    // background noise
-    setHint('Walk and sweep. Things are buried all around you.');
+    setHint(around ? `Nothing in range yet. ${around} ${around === 1 ? 'thing is' : 'things are'} buried within 150 m — keep walking and sweeping.` : 'Nothing buried close by right now. Walk a bit further.');
   }
   signalSm += (s - signalSm) * 0.15;
   $('sigFill').style.width = Math.round(signalSm * 100) + '%';
