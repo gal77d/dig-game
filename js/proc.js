@@ -66,12 +66,16 @@ export function displace(geo, amount, freq, seed) {
   geo.computeVertexNormals();
   return geo;
 }
+const glowTex = {};
 export function glowSprite(color, size) {
+  let t = glowTex[color];
+  if (!t) {
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d'); const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
   gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, color); gr.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  t = glowTex[color] = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  }
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
   s.scale.setScalar(size); return s;
 }

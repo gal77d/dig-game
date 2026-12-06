@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { makeRockTextures } from './proc.js?v=25';
-import { buildCoin } from './coins.js?v=25';
+import { makeRockTextures } from './proc.js?v=26';
+import { buildCoin } from './coins.js?v=26';
 
 // =====================================================================
 // Rarity tiers: how often they show up, and how hard the dig minigame is
@@ -32,13 +32,15 @@ export const MUTATIONS = [
 ];
 export const MUT = Object.fromEntries(MUTATIONS.map(m => [m.id, m]));
 
-export function rollMutations() {
+// Mutations are easy to get now (×2.5), and a Mutation Storm makes them ×4 more likely again.
+export function rollMutations(storm) {
+  const boost = 2.5 * (storm ? 4 : 1);
   const out = [];
   for (const m of [...MUTATIONS].sort((a, b) => a.chance - b.chance)) {
     if (out.length >= 2) break;
     if (m.id === 'corroded' && out.some(x => x === 'pristine' || x === 'shiny')) continue;
     if ((m.id === 'pristine' || m.id === 'shiny') && out.includes('corroded')) continue;
-    if (Math.random() < m.chance) out.push(m.id);
+    if (Math.random() < Math.min(0.6, m.chance * (m.id === 'corroded' ? 1 : boost))) out.push(m.id);
   }
   return out;
 }

@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=25';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=25';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=25';
-import { Retargeter } from './retarget.js?v=25';
-import { Arena } from './arena.js?v=25';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=25';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=25';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=26';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=26';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=26';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=26';
+import { Retargeter } from './retarget.js?v=26';
+import { Arena } from './arena.js?v=26';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=26';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=26';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -17,6 +18,8 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 const PARAMS = new URLSearchParams(location.search);
 const OFFLINE = PARAMS.has('offline');                       // blank map, for testing without internet
 const TEST = PARAMS.has('test');                             // dev only: joystick instead of GPS
+const FORCE_STORM = PARAMS.has('storm');                     // dev only: Mutation Storm right now
+const FORCE_BOSS = PARAMS.has('boss');                       // dev only: a world boss next to you
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const DEFAULT_START = { lat: 32.0853, lon: 34.7818 };        // Tel Aviv, until GPS answers
 const HERO_URL = 'models/hero.glb';                         // realistic avatar (Ready Player Me style rig)
@@ -36,13 +39,17 @@ try { collection = JSON.parse(localStorage.getItem('finds') || '[]'); } catch (e
 function saveCollection() { try { localStorage.setItem('finds', JSON.stringify(collection)); } catch (e) {} }
 
 // materials, forged detectors and what is equipped
-let save = { mats: {}, seen: {}, detectors: [], equipped: 'starter' };
+let save = { mats: {}, seen: {}, detectors: [], equipped: 'starter', mmats: {}, seenMut: {}, swords: [], armors: [], eqSword: null, eqArmor: null, forgeXp: 0, seenGear: {} };
 try { Object.assign(save, JSON.parse(localStorage.getItem('relicSave') || '{}')); } catch (e) {}
 function persist() { try { localStorage.setItem('relicSave', JSON.stringify(save)); } catch (e) {} }
 // One-time reset (Dec 2026): everyone goes back to the starter detector.
 // Materials and finds are kept. Runs once per phone.
 if (save.detReset !== 1) { save.detectors = []; save.equipped = 'starter'; save.detReset = 1; persist(); }
-function addMaterial(m, qty) { save.mats[m.idx] = (save.mats[m.idx] || 0) + qty; save.seen[m.idx] = 1; persist(); }
+function addMaterial(m, qty, mut) {
+  if (mut) { const k = m.idx + ':' + mut; save.mmats[k] = (save.mmats[k] || 0) + qty; save.seenMut[mut] = 1; }
+  else save.mats[m.idx] = (save.mats[m.idx] || 0) + qty;
+  save.seen[m.idx] = 1; persist();
+}
 // older saves had no value: fill it in
 collection.forEach(c => { if (c.value == null && BY_ID[c.id]) c.value = valueOf(BY_ID[c.id], c.muts); if (!c.muts) c.muts = []; });
 const fmt = n => n.toLocaleString('en-US');
@@ -439,9 +446,60 @@ function scanWorld(force) {
       items.push(it);
     }
   }
+  scanBosses();
   // old moved entries for items that no longer exist can go
   const live = new Set(items.map(i => i.id));
   for (const k in moved) if (!live.has(k) && Math.random() < 0.05) delete moved[k];
+}
+
+// =====================================================================
+// World bosses: rare and huge, the same for every player.
+// A 700 m square may get one for 2 hours. Beat it for a pile of rare,
+// mutated materials. Each player fights their own copy.
+// =====================================================================
+const BOSS_CELL = 700, BOSS_WIN = 7200, BOSS_CHANCE = 0.1, BOSS_SEE = 900;
+const BOSS_NAMES = ['Colossus', 'Behemoth', 'Titan', 'Warden', 'Leviathan', 'Overlord', 'Juggernaut'];
+let bosses = [];
+const announced = {};
+function bossAt(cx, cy, win) {
+  const seed = h32(cx + 50021, cy, win * 7 + 3);
+  if (seed / 4294967296 >= BOSS_CHANCE) return null;
+  const r = mulberry(seed); r();
+  const p = placeOnWay({ lat: (cy + 0.2 + r() * 0.6) * BOSS_CELL / M_PER_DEG_LAT, lon: (cx + 0.2 + r() * 0.6) * BOSS_CELL / M_PER_DEG_LON }, 250);
+  if (!p) return null;
+  return makeBoss(`B${cx}_${cy}_${win}`, p, seed, r());
+}
+function makeBoss(id, pos, seed, x) {
+  const t = x < 0.4 ? 3 : x < 0.7 ? 4 : x < 0.87 ? 5 : x < 0.96 ? 6 : x < 0.99 ? 7 : 8;
+  let mat, mut = null;
+  seeded(seed ^ 0x5bd1e995, () => {
+    const pool = MATERIALS.filter(m => m.tier === t);
+    let q = Math.random() * pool.reduce((a, m) => a + m.weight, 0);
+    mat = pool.find(m => (q -= m.weight) <= 0) || pool[0];
+    for (let i = 0; i < 20 && !mut; i++) mut = rollMatMutation(true);
+  });
+  return { id, pos, mat, mut: mut || 'frosty', qty: 4 + seed % 4, t, name: `${mat.base} ${BOSS_NAMES[seed % BOSS_NAMES.length]}` };
+}
+function scanBosses() {
+  const px = player.lon * M_PER_DEG_LON, py = player.lat * M_PER_DEG_LAT;
+  const win = Math.floor(Date.now() / 1000 / BOSS_WIN);
+  const list = [];
+  for (let cx = Math.floor((px - BOSS_SEE) / BOSS_CELL); cx <= Math.floor((px + BOSS_SEE) / BOSS_CELL); cx++)
+    for (let cy = Math.floor((py - BOSS_SEE) / BOSS_CELL); cy <= Math.floor((py + BOSS_SEE) / BOSS_CELL); cy++) {
+      const old = bosses.find(b => b.id === `B${cx}_${cy}_${win}`);
+      const b = old || bossAt(cx, cy, win);
+      if (b && !dug[b.id] && distM(player, b.pos) < BOSS_SEE) list.push(b);
+    }
+  if (FORCE_BOSS) {
+    const id = 'Btest_' + win;
+    if (!dug[id]) list.push(bosses.find(b => b.id === id) || makeBoss(id, offsetLL(player, 25, 0), 12345 + win, 0.5));
+  }
+  bosses = list;
+  for (const b of bosses) if (!announced[b.id] && started) {
+    announced[b.id] = true;
+    toast(`☠ World boss nearby: ${b.name} · ${Math.round(distM(player, b.pos))} m`, 4000);
+    beep(110, 0.5, 0.22, 'sawtooth'); setTimeout(() => beep(82, 0.7, 0.22, 'sawtooth'), 300);
+  }
 }
 
 // =====================================================================
@@ -667,6 +725,7 @@ async function loadCharacter() {
   if (h > 0) holder.scale.setScalar(CHAR_HEIGHT / h);
   avatar = holder;
   avatarRoot.add(avatar);
+  applyArmorLook(hero, currentArmor());
   arena = new Arena({ heroGltf, animsGltf, makeShovel, dressHero, beep });
 }
 function play(name, fade = 0.3) {
@@ -775,6 +834,7 @@ function tick(now) {
   }
 
   if (state === 'search') updateDetector(now);
+  updateStorm(now);
   updateMinigame(dt, now);
   updateFight(dt, now);
   const busy = state !== 'search';
@@ -891,7 +951,7 @@ function poseShovel(dt) {
 // ---------- Dig minigame: keep your line on the green ----------
 // The rarer the find, the narrower and faster the green zone.
 const MAT_TO_RAR = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'mythic', 'mythic', 'mythic', 'mythic'];
-let currentMat = null, currentQty = 0;
+let currentMat = null, currentQty = 0, currentMatMut = null;
 const mini = { zone: 0.5, zoneVel: 0, zoneTarget: 0.5, nextMove: 0, mark: 0.5, markTarget: 0.5, prog: 0.3, t: 0, cfg: null, wasIn: false };
 let currentMuts = [];
 let currentValue = 0;
@@ -902,14 +962,14 @@ function startDig(item) {
   digPhase = 0; digAnimating = false;
   // decide now what is down there, so the minigame matches its rarity
   const det = currentDetector();
-  currentMat = null;
+  currentMat = null; currentMatMut = null;
   const sd = item.seed || Math.floor(Math.random() * 1e9);
   if (item.kind === 'battery') { currentFind = BATTERY; currentMuts = []; }
   else if (item.kind === 'material') {
-    seeded(sd, () => { currentMat = rollMaterial(det.luck); currentQty = rollQuantity(currentMat); });
+    seeded(sd, () => { currentMat = rollMaterial(det.luck); currentQty = rollQuantity(currentMat); currentMatMut = rollMatMutation(stormOn()); });
     currentFind = { rar: MAT_TO_RAR[currentMat.tier] };
     currentMuts = [];
-  } else { seeded(sd, () => { currentFind = pickFind(det.luck); currentMuts = rollMutations(); }); }
+  } else { seeded(sd, () => { currentFind = pickFind(det.luck); currentMuts = rollMutations(stormOn()); }); }
   currentValue = currentFind === BATTERY || currentMat ? 0 : valueOf(currentFind, currentMuts);
   const base = RARITY[currentFind.rar];
   const hard = 1 + currentMuts.length * 0.12;
@@ -1062,35 +1122,124 @@ function backToSearch() {
 const MONSTER_KIND = { metal: 'Golem', stone: 'Golem', gem: 'Crystalback', crystal: 'Shardling', organic: 'Husk', cosmic: 'Wraith' };
 let fight = null;
 let keyTilt = 0, keyTiltUntil = 0;
+const SHOVEL_DMG = 16;
 
-async function startFight() {
-  const m = currentMat, t = m.tier;
-  fight = {
-    mat: m, t,
-    name: `${m.name} ${MONSTER_KIND[m.kind] || 'Golem'}`,
-    mMax: Math.round(50 * Math.pow(1.32, t)), mHp: 0,
-    pMax: 100, pHp: 100,
-    dmg: Math.round(12 * Math.pow(1.24, t)),
-    ringTime: Math.max(0.65, 1.5 - 0.13 * t),
-    gap: Math.max(1.4, 3.0 - 0.25 * t),
-    windup: Math.max(0.5, 1.15 - 0.09 * t),
+async function startFight(boss = null) {
+  const m = boss ? boss.mat : currentMat, t = m.tier, B = !!boss;
+  const sw = currentSword(), ar = currentArmor();
+  const f = fight = {
+    mat: m, t, boss, mut: boss ? boss.mut : currentMatMut, qty: boss ? boss.qty : currentQty,
+    name: B ? boss.name : `${m.name} ${MONSTER_KIND[m.kind] || 'Golem'}`,
+    mMax: Math.round(160 * Math.pow(1.55, t) * (B ? 6 : 1)), mHp: 0,
+    dmg: Math.round(18 * Math.pow(1.36, t) * (B ? 1.4 : 1)),
+    ringTime: Math.max(0.6, 1.4 - 0.1 * t),
+    gap: Math.max(0.9, 2.5 - 0.2 * t) * (B ? 0.62 : 1),
+    windup: Math.max(0.42, 1.0 - 0.07 * t) * (B ? 0.85 : 1),
+    comboMax: (t >= 6 ? 3 : t >= 3 ? 2 : 1) + (B ? 2 : 0), comboChance: B ? 0.75 : Math.min(0.8, 0.2 + 0.07 * t), combo: 0,
+    hit: sw ? sw.dmg : SHOVEL_DMG,
     tries: 3, ring: 0, ringCool: 0,
-    phase: 'entering', phaseT: 0, nextAtk: 0, side: 1, dodged: false
+    phase: 'entering', phaseT: 0, nextAtk: 0, side: 1, dodged: false,
+    st: { freeze: 0, stun: 0, slow: 0, parry: 0 }, abil: [], arm: [],
+    pas: { def: 0, reflect: 0, evade: 0, regen: 0, barrier: 0, revive: 0 }, barrierT: 0, barrierUp: false, revived: false, regenAcc: 0, burnAcc: 0, burnTick: 0
   };
-  fight.mHp = fight.mMax;
+  if (sw) sw.muts.forEach(id => f.abil.push({ mut: CMUT[id], e: CMUT[id].sword, cd: 0 }));
+  if (ar) ar.muts.forEach(id => {
+    const e = CMUT[id].armor;
+    f.arm.push({ mut: CMUT[id], e, cd: 0 });
+    const q = e.passive || {}, P = f.pas;
+    if (q.def) P.def = 1 - (1 - P.def) * (1 - q.def);
+    if (q.reflect) P.reflect = Math.min(1.5, P.reflect + q.reflect);
+    if (q.evade) P.evade = Math.min(0.6, P.evade + q.evade);
+    if (q.regen) P.regen += q.regen;
+    if (q.barrier) P.barrier = P.barrier ? Math.min(P.barrier, q.barrier) : q.barrier;
+    if (q.revive) P.revive = Math.max(P.revive, q.revive);
+  });
+  f.def = 1 - (1 - (ar ? ar.def : 0)) * (1 - f.pas.def);
+  f.pMax = f.pHp = 100 + (ar ? ar.hp : 0);
+  f.mHp = f.mMax;
   state = 'fight';
-  $('mName').textContent = fight.name;
-  $('mTier').textContent = MAT_TIERS[t].label;
+  $('mName').textContent = (B ? '☠ ' : '') + f.name;
+  $('mTier').textContent = B ? 'WORLD BOSS · ' + MAT_TIERS[t].label : MAT_TIERS[t].label;
   $('mTier').style.background = MAT_TIERS[t].color;
   $('fEnd').style.display = 'none';
   $('dodge').style.display = 'none';
+  $('fight').classList.toggle('bossFight', B);
+  buildAbilityButtons();
   updateFightUI();
   beep(140, 0.5, 0.25, 'sawtooth'); setTimeout(() => beep(110, 0.6, 0.25, 'sawtooth'), 250);
   vib([200, 80, 200]);
-  toast(`A ${fight.name} drags you underground!`, 2200);
-  await arena.enter(m, MAT_TIERS[t].color);
+  toast(B ? `${f.name} awakens!` : `A ${f.name} drags you underground!`, 2200);
+  arena.setLoadout(sw ? swordForArena(sw) : null, ar ? ar.color : null, ar ? ARMORS[ar.style].look >= 2 : false);
+  await arena.enter(m, MAT_TIERS[t].color, B);
   $('fight').style.display = 'flex';
-  fight.phase = 'emerge'; fight.phaseT = 0;
+  f.phase = 'emerge'; f.phaseT = 0;
+}
+function swordForArena(sw) {
+  const s = buildSwordModel(sw);
+  s.userData.trail = new THREE.Color(sw.mutColor || sw.color).getHex();
+  return s;
+}
+
+// ---------- ability buttons (one per mutation on your sword) ----------
+function buildAbilityButtons() {
+  const box = $('abils'); box.innerHTML = '';
+  fight.abil.forEach((a, i) => {
+    const b = document.createElement('button');
+    b.className = 'abil'; b.style.setProperty('--mc', a.mut.color);
+    b.innerHTML = `<span class="ai">${a.mut.icon}</span><span class="an">${a.e.name}</span><i class="acd"></i>`;
+    b.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); useAbility(i); });
+    box.append(b);
+  });
+  // armor powers are passive: show them as small badges
+  const pb = $('armorFx'); pb.innerHTML = '';
+  fight.arm.forEach(a => { const s = document.createElement('span'); s.className = 'mtag2'; s.style.setProperty('--mc', a.mut.color); s.textContent = `${a.mut.icon} ${a.e.name}`; pb.append(s); });
+}
+function updateAbilityButtons() {
+  const btns = $('abils').children;
+  fight.abil.forEach((a, i) => {
+    const b = btns[i]; if (!b) return;
+    const k = a.cd > 0 ? a.cd / a.e.cd : 0;
+    b.classList.toggle('ready', k === 0);
+    b.querySelector('.acd').style.background = k > 0 ? `conic-gradient(rgba(0,0,0,.62) ${k * 360}deg, transparent 0)` : 'none';
+    b.querySelector('.acd').textContent = k > 0 ? Math.ceil(a.cd) : '';
+  });
+}
+const vulnMult = f => 1 + (f.st.vuln && f.st.vuln.t > 0 ? f.st.vuln.p : 0);
+function damageMonster(n, silent) {
+  const f = fight; if (!f || f.phase === 'dead') return;
+  f.mHp = Math.max(0, f.mHp - Math.round(n));
+  updateFightUI();
+  if (f.mHp <= 0) monsterDown();
+}
+function cancelWindup() {
+  const f = fight;
+  if (f.phase === 'windup') { f.phase = 'fight'; f.phaseT = 0; f.nextAtk = 0.9; f.combo = 0; $('dodge').style.display = 'none'; }
+}
+function useAbility(i) {
+  const f = fight;
+  if (!f || state !== 'fight' || !['fight', 'windup', 'strike'].includes(f.phase)) return;
+  const a = f.abil[i]; if (!a || a.cd > 0) return;
+  const e = a.e; a.cd = e.cd;
+  const hits = e.hits || 1;
+  let total = f.hit * (e.dmg || 0) * hits * vulnMult(f);
+  if (e.execute && f.mHp / f.mMax < 0.3) total *= e.execute;
+  if (e.pct) total += f.mMax * e.pct;
+  total = Math.round(total);
+  if (e.freeze) { f.st.freeze = Math.max(f.st.freeze, e.freeze); cancelWindup(); }
+  if (e.stun) { f.st.stun = Math.max(f.st.stun, e.stun); cancelWindup(); }
+  if (e.burn) { f.st.burn = { dps: f.hit * e.burn.dps, t: e.burn.dur }; f.st.burnColor = e.bleed ? 'rgba(220,30,50,0.95)' : 'rgba(255,120,30,0.95)'; }
+  if (e.weaken) f.st.weaken = { p: e.weaken.p, t: e.weaken.dur };
+  if (e.vuln) f.st.vuln = { p: e.vuln.p, t: e.vuln.dur };
+  if (e.parry) f.st.parry = Math.max(f.st.parry, Math.floor(e.parry));
+  let heal = 0;
+  if (e.heal) heal += total * e.heal;
+  if (e.healMax) heal += f.pMax * e.healMax;
+  if (heal) { f.pHp = Math.min(f.pMax, Math.round(f.pHp + heal)); arena.heroNum('+' + Math.round(heal), '#8fe07a'); }
+  arena.skill(e.name, a.mut.color, hits, total, a.mut.icon);
+  vib([60, 30, 120]);
+  // the damage lands with the swings
+  setTimeout(() => { if (fight === f) damageMonster(total); }, 150 + hits * 200);
+  updateAbilityButtons();
 }
 
 function updateFight(dt, now) {
@@ -1100,14 +1249,34 @@ function updateFight(dt, now) {
   const sdt = dt * (arena ? arena.slow : 1);
   f.phaseT += sdt;
   if (f.phase === 'entering' || f.phase === 'down' || f.phase === 'dead') return;
-  if (f.phase === 'emerge') { if (f.phaseT > 1.9) { f.phase = 'fight'; f.phaseT = 0; f.nextAtk = 1.6; } drawRing(); return; }
+  if (f.phase === 'emerge') { if (f.phaseT > 1.9) { f.phase = 'fight'; f.phaseT = 0; f.nextAtk = 1.4; } drawRing(); return; }
+
+  // statuses and passive powers
+  const st = f.st;
+  st.freeze = Math.max(0, st.freeze - sdt); st.stun = Math.max(0, st.stun - sdt); st.slow = Math.max(0, st.slow - sdt);
+  for (const k of ['weaken', 'vuln']) if (st[k] && st[k].t > 0) st[k].t -= sdt;
+  if (st.burn && st.burn.t > 0) {
+    st.burn.t -= sdt; f.burnAcc += st.burn.dps * sdt; f.burnTick += sdt;
+    if (f.burnTick > 0.5 && f.burnAcc >= 1) { const n = Math.round(f.burnAcc); f.burnAcc = 0; f.burnTick = 0; arena.monsterNum(String(n), st.burnColor && st.burnColor.includes('220,30') ? '#ff4d6a' : '#ff9a3d'); damageMonster(n); if (!fight) return; }
+  }
+  if (f.pas.regen && f.pHp < f.pMax) { f.regenAcc += f.pas.regen * sdt; if (f.regenAcc >= 1) { const n = Math.floor(f.regenAcc); f.regenAcc -= n; f.pHp = Math.min(f.pMax, f.pHp + n); updateFightUI(); } }
+  if (f.pas.barrier && !f.barrierUp) { f.barrierT += sdt; if (f.barrierT >= f.pas.barrier) { f.barrierUp = true; f.barrierT = 0; } }
+  for (const a of f.abil) a.cd = Math.max(0, a.cd - sdt);
+  for (const a of f.arm) a.cd = Math.max(0, a.cd - sdt);
+  updateAbilityButtons();
+  if (f.phase === 'dead') return;
+  const held = st.freeze > 0 || st.stun > 0;
+  const enrage = f.mHp / f.mMax < 0.35 ? 1.45 : 1;
+  const slowK = st.slow > 0 ? 0.55 : 1;
 
   if (f.phase === 'fight') {
     if (f.ringCool > 0) f.ringCool -= sdt;
     else { f.ring += sdt / f.ringTime; if (f.ring > 1.12) { f.ring = 0; f.ringCool = 0.15; } }
-    f.nextAtk -= sdt;
+    if (!held) f.nextAtk -= sdt * slowK * enrage;
     if (f.nextAtk <= 0) {
+      if (f.combo <= 0 && Math.random() < f.comboChance) f.combo = 1 + Math.floor(Math.random() * f.comboMax);
       f.phase = 'windup'; f.phaseT = 0; f.side = Math.random() < 0.5 ? -1 : 1; f.dodged = false;
+      f.wind = f.windup / slowK / (enrage > 1 ? 1.15 : 1) * (f.inCombo ? 0.8 : 1);
       $('dodge').style.display = 'flex';
       $('dArrow').textContent = f.side > 0 ? '←' : '→';
       $('dTxt').textContent = f.side > 0 ? 'TILT LEFT' : 'TILT RIGHT';
@@ -1115,46 +1284,81 @@ function updateFight(dt, now) {
       beep(220, 0.15, 0.15, 'square');
     }
   } else if (f.phase === 'windup') {
-    const k = f.phaseT / f.windup;
+    if (held) { cancelWindup(); drawRing(); return; }
+    const k = f.phaseT / f.wind;
     const want = -f.side;
     const tiltNow = now < keyTiltUntil ? keyTilt * 30 : tilt;
     if (k > 0.15 && tiltNow * want > 15 && !f.dodged) { f.dodged = true; arena.dodge(want); }
     if (k >= 1) {
       f.phase = 'strike'; f.phaseT = 0;
       $('dodge').style.display = 'none';
-      setTimeout(() => {
-        if (!fight || fight !== f) return;
-        if (f.dodged) { toast('Dodged!', 900); beep(900, 0.08, 0.12, 'triangle'); }
-        else { f.pHp = Math.max(0, f.pHp - f.dmg); arena.hurt(f.dmg); hurtFlash(); beep(90, 0.3, 0.3, 'sawtooth'); vib(250); }
-        updateFightUI();
-        if (f.pHp <= 0) playerDown();
-      }, 260);
+      setTimeout(() => resolveStrike(f), 260);
     }
   } else if (f.phase === 'strike') {
-    if (f.phaseT > 0.35) { f.phase = 'fight'; f.phaseT = 0; f.nextAtk = f.gap * (0.7 + Math.random() * 0.6); }
+    if (f.phaseT > 0.35) {
+      f.phase = 'fight'; f.phaseT = 0;
+      if (f.combo > 0) { f.combo--; f.inCombo = true; f.nextAtk = 0.3; }
+      else { f.inCombo = false; f.nextAtk = f.gap * (0.7 + Math.random() * 0.6); }
+    }
   }
   drawRing();
 }
 
+function resolveStrike(f) {
+  if (!fight || fight !== f || f.phase === 'dead' || f.phase === 'down') return;
+  const st = f.st;
+  if (f.dodged) { toast('Dodged!', 700); beep(900, 0.08, 0.12, 'triangle'); return; }
+  if (f.pas.evade && Math.random() < f.pas.evade) { arena.heroNum('EVADE', '#cfe8ff'); arena.dodge(-f.side); return; }
+  if (f.barrierUp) { f.barrierUp = false; arena.heroNum('BLOCKED', '#8fd0ff'); beep(700, 0.15, 0.15, 'triangle'); return; }
+  const raw = f.dmg * (1 - (st.weaken && st.weaken.t > 0 ? st.weaken.p : 0));
+  if (st.parry > 0) {
+    st.parry--; arena.heroNum('REFLECT', '#e8f4ff'); arena.monsterNum(String(Math.round(raw * 1.5)), '#e8f4ff'); arena.monsterBurst(0xe8f4ff, 24, 4);
+    beep(1200, 0.12, 0.18, 'triangle'); damageMonster(raw * 1.5); return;
+  }
+  const d = Math.max(1, Math.round(raw * (1 - f.def)));
+  f.pHp = Math.max(0, f.pHp - d);
+  arena.hurt(d); hurtFlash(); beep(90, 0.3, 0.3, 'sawtooth'); vib(250);
+  // armor powers that fire when you are hit
+  if (f.pas.reflect) { const r = Math.round(raw * f.pas.reflect); arena.monsterNum(String(r), '#e8d9b0'); setTimeout(() => damageMonster(r), 200); }
+  for (const a of f.arm) {
+    const e = a.e;
+    if (e.rewind && a.cd <= 0 && f.pHp > 0 && f.pHp < f.pMax * 0.25) { a.cd = e.cd; const h = Math.round(f.pMax * e.rewind); f.pHp += h; arena.heroNum('+' + h, '#ffd98a'); arena.banner(`${a.mut.icon} ${e.name}`, a.mut.color); }
+    if (!e.onHit || a.cd > 0) continue;
+    a.cd = e.cd || 6;
+    const o = e.onHit;
+    if (o.slow) f.st.slow = Math.max(f.st.slow, o.slow);
+    if (o.stun) { f.st.stun = Math.max(f.st.stun, o.stun); }
+    if (o.weaken) f.st.weaken = { p: o.weaken.p, t: o.weaken.dur };
+    if (o.burn) { f.st.burn = { dps: f.hit * o.burn.dps, t: o.burn.dur }; f.st.burnColor = 'rgba(255,120,30,0.95)'; }
+    if (o.counter) { const c = Math.round(f.hit * o.counter); arena.monsterNum(String(c), a.mut.color); setTimeout(() => damageMonster(c), 250); }
+    arena.monsterBurst(new THREE.Color(a.mut.color).getHex(), 14, 3);
+    arena.heroNum(`${a.mut.icon} ${e.name}`, a.mut.color);
+  }
+  if (f.pHp <= 0 && f.pas.revive && !f.revived) {
+    f.revived = true; f.pHp = Math.round(f.pMax * f.pas.revive);
+    arena.banner('🛡️ Last Stand!', '#ffd166');
+  }
+  updateFightUI();
+  if (f.pHp <= 0) playerDown();
+}
+
 function fightTap(e) {
+  if (e.target.closest && (e.target.closest('#fEnd') || e.target.closest('.abil'))) return;
   if (state !== 'fight' || !fight || fight.phase !== 'fight' || fight.ringCool > 0) return;
-  if (e.target.closest && e.target.closest('#fEnd')) return;
   const r = fight.ring;
   if (r > 0.78 && r <= 1.06) {
     const perfect = r > 0.9;
-    const dmg = perfect ? 34 : 20;
-    fight.mHp = Math.max(0, fight.mHp - dmg);
+    const dmg = Math.round(fight.hit * (perfect ? 1.6 : 1) * vulnMult(fight));
     arena.attack(perfect, dmg);
     beep(perfect ? 1300 : 900, 0.07, 0.2, 'square');
     showRingText(perfect ? 'PERFECT!' : 'HIT');
-    updateFightUI();
-    if (fight.mHp <= 0) monsterDown();
+    damageMonster(dmg);
   } else {
     arena.miss();
     beep(250, 0.08, 0.12, 'square');
     showRingText('MISS');
   }
-  fight.ring = 0; fight.ringCool = 0.25;
+  if (fight) { fight.ring = 0; fight.ringCool = 0.25; }
 }
 function showRingText(t) {
   const el = $('ringTxt'); el.textContent = t; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
@@ -1168,15 +1372,17 @@ function drawRing() {
   c.style.fill = r > 0.9 && r <= 1.06 ? 'rgba(143,224,122,.55)' : r > 0.78 && r <= 1.06 ? 'rgba(233,196,106,.5)' : 'rgba(255,255,255,.18)';
 }
 function updateFightUI() {
+  if (!fight) return;
   $('mHp').style.width = (fight.mHp / fight.mMax * 100) + '%';
   $('pHp').style.width = (fight.pHp / fight.pMax * 100) + '%';
-  $('mHpTxt').textContent = `${fight.mHp}/${fight.mMax}`;
-  $('pHpTxt').textContent = `${fight.pHp}/${fight.pMax}`;
+  $('mHpTxt').textContent = `${fmt(fight.mHp)}/${fmt(fight.mMax)}`;
+  $('pHpTxt').textContent = `${fmt(fight.pHp)}/${fmt(fight.pMax)}`;
   $('tries').textContent = `Tries left: ${'●'.repeat(fight.tries)}${'○'.repeat(3 - fight.tries)}`;
 }
 function hurtFlash() { const v = $('hurt'); v.classList.remove('on'); void v.offsetWidth; v.classList.add('on'); }
 
 function monsterDown() {
+  if (fight.phase === 'dead') return;
   fight.phase = 'dead'; fight.phaseT = 0;
   $('dodge').style.display = 'none';
   arena.die();
@@ -1191,30 +1397,34 @@ function playerDown() {
   fight.tries--;
   fight.phase = 'down';
   $('dodge').style.display = 'none';
+  const what = fight.boss ? 'the boss gets away' : `the ${fight.name} escapes with the material`;
   if (fight.tries > 0) {
     $('fEndTitle').textContent = 'You got knocked down';
-    $('fEndText').textContent = `${fight.tries} ${fight.tries === 1 ? 'try' : 'tries'} left before the ${fight.name} escapes with the material.`;
+    $('fEndText').textContent = `${fight.tries} ${fight.tries === 1 ? 'try' : 'tries'} left before ${what}.`;
     $('fRetry').style.display = 'block';
   } else {
     $('fEndTitle').textContent = 'It got away';
-    $('fEndText').textContent = `The ${fight.name} dug back down with the ${fight.mat.name}.`;
+    $('fEndText').textContent = fight.boss ? `${fight.name} sank back into the earth. It may come back another time.` : `The ${fight.name} dug back down with the ${fight.mat.name}.`;
     $('fRetry').style.display = 'none';
   }
   $('fEnd').style.display = 'flex';
 }
 $('fRetry').addEventListener('click', e => {
   e.stopPropagation();
-  fight.pHp = fight.pMax; fight.mHp = fight.mMax; fight.phase = 'fight'; fight.phaseT = 0; fight.nextAtk = 1.5; fight.ring = 0;
+  const f = fight;
+  f.pHp = f.pMax; f.mHp = f.mMax; f.phase = 'fight'; f.phaseT = 0; f.nextAtk = 1.5; f.ring = 0; f.combo = 0; f.revived = false;
+  f.st = { freeze: 0, stun: 0, slow: 0, parry: 0 }; f.abil.forEach(a => a.cd = 0); f.barrierUp = false;
   $('fEnd').style.display = 'none'; updateFightUI();
 });
 $('fGiveUp').addEventListener('click', e => { e.stopPropagation(); endFightLost(); });
 async function endFightLost() {
   $('fEnd').style.display = 'none';
   $('fight').style.display = 'none';
+  const wasBoss = fight && fight.boss;
   fight = null;
   await arena.exit();
-  if (activeItem) { if (activeItem.id) markDug(activeItem.id); items = items.filter(it => it !== activeItem); }
-  toast('The material is gone...', 2200);
+  if (!wasBoss && activeItem) { if (activeItem.id) markDug(activeItem.id); items = items.filter(it => it !== activeItem); }
+  toast(wasBoss ? 'The boss is still out there...' : 'The material is gone...', 2200);
   backToSearch();
 }
 $('fight').addEventListener('pointerdown', fightTap);
@@ -1222,6 +1432,7 @@ window.addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft') { keyTilt = -1; keyTiltUntil = performance.now() + 500; }
   if (e.key === 'ArrowRight') { keyTilt = 1; keyTiltUntil = performance.now() + 500; }
   if (e.key === ' ' && state === 'fight') fightTap(e);
+  if ((e.key === '1' || e.key === '2') && state === 'fight') useAbility(+e.key - 1);
 });
 
 // material rises out of the ground after the win
@@ -1231,15 +1442,16 @@ function revealMaterial() {
   revealT = 0;
   const m = fight.mat;
   findMesh = new THREE.Group();
-  const model = buildMaterialModel(m); model.scale.multiplyScalar(1.4);
+  const model = buildMaterialModel(m); model.scale.multiplyScalar(fight.boss ? 1.9 : 1.4);
   findMesh.add(model);
+  if (fight.mut) { const gs = glowSprite(CMUT[fight.mut].color, 1.1); gs.position.y = 0.15; findMesh.add(gs); }
   findMesh.position.set(0, -0.1, 0.95);
   avatarRoot.add(findMesh);
-  findLight = new THREE.PointLight(new THREE.Color(MAT_TIERS[m.tier].color), 3, 3);
+  findLight = new THREE.PointLight(new THREE.Color(fight.mut ? CMUT[fight.mut].color : MAT_TIERS[m.tier].color), 3, 3);
   findLight.position.set(0, 1.4, 0.95);
   avatarRoot.add(findLight);
   glint.material.opacity = 0;
-  revealFX(MAT_TIERS[m.tier].color, m.tier >= 3);
+  revealFX(MAT_TIERS[m.tier].color, m.tier >= 3 || !!fight.mut);
   currentFind = { materialReveal: true };
 }
 function popCard(color, shine) {
@@ -1251,18 +1463,29 @@ function popCard(color, shine) {
 }
 function showMaterialCard() {
   state = 'found';
-  const m = fight.mat;
-  addMaterial(m, currentQty);
+  const f = fight, m = f.mat, mut = f.mut ? CMUT[f.mut] : null;
+  addMaterial(m, f.qty, f.mut);
+  let bonus = '';
+  if (f.boss) {
+    markDug(f.boss.id); bosses = bosses.filter(b => b.id !== f.boss.id);
+    // boss loot: a few extra rare materials
+    const extra = [];
+    for (let i = 0; i < 3; i++) { const x = rollMaterial(1.2 + f.t * 0.15); const q = rollQuantity(x); addMaterial(x, q, rollMatMutation(true)); extra.push(`${q}× ${x.name}`); }
+    bonus = ' · Boss loot: ' + extra.join(', ');
+  }
   $('panel').style.display = 'none';
-  $('fRar').textContent = MAT_TIERS[m.tier].label + ' material';
+  $('fRar').textContent = (f.boss ? 'Boss loot · ' : '') + MAT_TIERS[m.tier].label + ' material';
   $('fRar').style.background = MAT_TIERS[m.tier].color;
-  $('fName').textContent = m.name;
-  $('fPeriod').textContent = `×${currentQty} added to your materials · power ×${m.mult}`;
-  $('fDesc').textContent = m.traits.length ? m.traits.map(t => `${TRAITS[t].label}: ${TRAITS[t].desc}`).join(' · ') : 'Use it in the Forge to build better detectors.';
+  $('fName').textContent = (mut ? mut.label + ' ' : '') + m.name;
+  $('fPeriod').textContent = `×${f.qty} added to your materials · power ×${m.mult}`;
   const mu = $('fMuts'); mu.innerHTML = '';
-  $('fValue').innerHTML = `<span class="coin"></span>${fmt(m.value * currentQty)}`;
+  if (mut) {
+    const ch = document.createElement('span'); ch.className = 'mchip'; ch.style.background = mut.color; ch.textContent = `${mut.icon} ${mut.label} · ${MUT_RARITY[mut.r].label} mutation`; mu.append(ch);
+    $('fDesc').innerHTML = `<b>Sword:</b> ${mut.sword.name} – ${describe(mut.sword)}<br><b>Armor:</b> ${mut.armor.name} – ${describe(mut.armor)}${bonus}`;
+  } else $('fDesc').textContent = (m.traits.length ? m.traits.map(t => `${TRAITS[t].label}: ${TRAITS[t].desc}`).join(' · ') : 'Use it in the Forge to build detectors, swords and armor.') + bonus;
+  $('fValue').innerHTML = `<span class="coin"></span>${fmt(m.value * f.qty)}`;
   $('fImg').src = matThumb(m);
-  popCard(MAT_TIERS[m.tier].color, m.tier >= 3);
+  popCard(mut ? mut.color : MAT_TIERS[m.tier].color, m.tier >= 3 || !!mut);
   fight = null;
 }
 
@@ -1354,6 +1577,24 @@ function makeMarker() {
   g.userData = { ring, spark, beam };
   return g;
 }
+function makeBossMarker(b) {
+  const g = new THREE.Group();
+  const col = new THREE.Color(0xff2a2a);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.15, 64), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04;
+  const ring2 = new THREE.Mesh(new THREE.RingGeometry(1.4, 1.5, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(MAT_TIERS[b.t].color), transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }));
+  ring2.rotation.x = -Math.PI / 2; ring2.position.y = 0.05;
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.6, 9, 20, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  beam.position.y = 4.5;
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d'); x.font = '96px serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('☠️', 64, 70);
+  const skull = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthWrite: false, transparent: true }));
+  skull.scale.setScalar(1.6); skull.position.y = 2.6;
+  const halo = glowSprite('rgba(255,40,40,0.9)', 3.2); halo.position.y = 2.6;
+  g.add(ring, ring2, beam, halo, skull);
+  g.userData = { ring, ring2, skull, beam };
+  return g;
+}
 function updateMarkers(now, S) {
   const live = new Set();
   if (state === 'search') for (const it of items) {
@@ -1369,11 +1610,40 @@ function updateMarkers(now, S) {
     m.userData.spark.position.y = 0.55 + Math.sin(now / 400) * 0.12;
     m.userData.beam.material.opacity = 0.2 + k * 0.2;
   }
+  if (state === 'search') for (const b of bosses) {
+    live.add(b.id);
+    let m = markers.get(b.id);
+    if (!m) { m = makeBossMarker(b); markers.set(b.id, m); scene.add(m); }
+    m.position.copy(llToLocal(b.pos));
+    m.scale.setScalar(S * 1.6);
+    const k = (Math.sin(now / 300) + 1) / 2;
+    m.userData.ring.scale.setScalar(1 + k * 0.2);
+    m.userData.ring2.rotation.z = now / 1500;
+    m.userData.skull.position.y = 2.6 + Math.sin(now / 500) * 0.25;
+    m.userData.beam.material.opacity = 0.3 + k * 0.25;
+  }
   for (const [id, m] of markers) if (!live.has(id)) { scene.remove(m); markers.delete(id); }
+  // boss direction pill
+  const pill = $('bossPill');
+  if (state === 'search' && bosses.length && started) {
+    let nb = null, nd = Infinity; for (const b of bosses) { const d = distM(player, b.pos); if (d < nd) { nd = d; nb = b; } }
+    pill.style.display = 'flex';
+    $('bossDist').textContent = `${nb.name} · ${Math.round(nd)} m`;
+    $('bossArrow').style.transform = `rotate(${angDiff(bearingDeg(player, nb.pos), map.getBearing())}deg)`;
+  } else pill.style.display = 'none';
 }
-// tap a marked spot to dig
+// tap a marked spot to dig (or a world boss to fight it)
+const BOSS_TAP = TEST ? 60 : 30;
 function tapMarker(px, py) {
   if (state !== 'search' || !started) return false;
+  for (const b of bosses) {
+    const sp = map.project([b.pos.lon, b.pos.lat]);
+    if (Math.hypot(sp.x - px, sp.y - py) < 90) {
+      const d = distM(player, b.pos);
+      if (d > BOSS_TAP) { toast(`☠ ${b.name} · walk closer: ${Math.round(d)} m`); return true; }
+      startBossFight(b); return true;
+    }
+  }
   let best = null, bd = 70;
   for (const it of items) {
     if (!revealed[it.id]) continue;
@@ -1385,6 +1655,13 @@ function tapMarker(px, py) {
   if (distM(player, best.pos) > TAP_DIST) { toast(`Walk closer: ${Math.round(distM(player, best.pos))} m away`); return true; }
   startDig(best);
   return true;
+}
+function startBossFight(b) {
+  activeItem = null;
+  $('panel').style.display = 'none';
+  $('joy').style.display = 'none';
+  $('bossPill').style.display = 'none';
+  startFight(b);
 }
 
 function updateDetector(now) {
@@ -1499,7 +1776,8 @@ initForge({
   setCollection: c => { collection = c; saveCollection(); updateCount(); },
   findById: id => BY_ID[id],
   thumb: id => thumb(id, false),
-  onEquip: d => equipDetector(d)
+  onEquip: d => equipDetector(d),
+  onEquipGear: () => equipGear()
 });
 $('openCol').addEventListener('click', () => { closeMenu(); openCollection(); });
 $('closeCol').addEventListener('click', () => { $('col').style.display = 'none'; });
@@ -1606,6 +1884,115 @@ function toast(t, ms = 2200) {
   }
 })();
 
+
+// =====================================================================
+// Mutation Storm: every 3 hours, for 30 minutes, for everyone at once.
+// Mutations are far more likely and the rare ones much more common.
+// =====================================================================
+function stormOn() { return FORCE_STORM || stormInfo().active; }
+const clock = ms => { const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s2 = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s2).padStart(2, '0'); };
+let lastStormUi = 0, wasStorm = null;
+function updateStorm(now) {
+  if (now - lastStormUi < 500) return;
+  lastStormUi = now;
+  const info = stormInfo();
+  const on = stormOn();
+  const left = FORCE_STORM && !info.active ? 30 * 60e3 : info.left;
+  document.body.classList.toggle('storm', on);
+  const b = $('evBadge');
+  if (on) { b.style.display = 'flex'; b.classList.add('live'); $('evTxt').innerHTML = `MUTATION STORM <b>${clock(left)}</b>`; }
+  else if (info.next < 10 * 60e3) { b.style.display = 'flex'; b.classList.remove('live'); $('evTxt').innerHTML = `Mutation Storm in <b>${clock(info.next)}</b>`; }
+  else b.style.display = 'none';
+  $('stormRow').textContent = on ? `Now! ${clock(left)} left` : `in ${clock(info.next)}`;
+  // the big intro, once per storm, when the game is running
+  if (on && started && state === 'search') {
+    const key = FORCE_STORM ? 'force' : String(info.idx);
+    let seen = null; try { seen = localStorage.getItem('stormSeen'); } catch (e) {}
+    if (seen !== key) { try { localStorage.setItem('stormSeen', key); } catch (e) {} playStormIntro(left); }
+  }
+  if (wasStorm === true && !on) toast('The Mutation Storm is over. Next one in 2:30:00.', 3500);
+  wasStorm = on;
+}
+function thunder(delay = 0, vol = 0.9) {
+  if (!audioCtx || !soundOn) return;
+  try {
+    const len = 2.2, buf = audioCtx.createBuffer(1, audioCtx.sampleRate * len, audioCtx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) { const k = i / d.length; d[i] = (Math.random() * 2 - 1) * Math.pow(1 - k, 1.6) * (k < 0.02 ? k / 0.02 : 1) * (0.6 + 0.4 * Math.sin(i / 900)); }
+    const src = audioCtx.createBufferSource(); src.buffer = buf;
+    const f = audioCtx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 420;
+    const g = audioCtx.createGain(); g.gain.value = vol;
+    src.connect(f).connect(g).connect(audioCtx.destination); src.start(audioCtx.currentTime + delay);
+  } catch (e) {}
+}
+function playStormIntro(left) {
+  const ov = $('storm');
+  $('sTimer').textContent = `${clock(left)} left`;
+  const title = $('sTitle'); title.innerHTML = '';
+  let li = 0;
+  ['MUTATION', 'STORM'].forEach(word => {
+    const w = document.createElement('div'); w.className = 'w';
+    word.split('').forEach(ch => { const sp = document.createElement('span'); sp.textContent = ch; sp.style.animationDelay = (0.35 + li++ * 0.06) + 's'; w.append(sp); });
+    title.append(w);
+  });
+  ov.classList.remove('go'); void ov.offsetWidth; ov.classList.add('go');
+  ov.style.display = 'flex';
+  thunder(0, 1); thunder(0.9, 0.7); thunder(2.1, 0.5);
+  [196, 247, 294, 392, 494, 587, 784].forEach((f, i) => setTimeout(() => beep(f, 0.45, 0.09, 'sawtooth'), 300 + i * 140));
+  setTimeout(() => [784, 988, 1175, 1568].forEach((f, i) => setTimeout(() => beep(f, 0.6, 0.12, 'triangle'), i * 90)), 1400);
+  vib([300, 100, 300, 100, 600]);
+  // particles and lightning
+  const cv = $('sCanvas'), cx = cv.getContext('2d');
+  const W = cv.width = innerWidth * devicePixelRatio, H = cv.height = innerHeight * devicePixelRatio;
+  const cols = CMUTS.map(m => m.color);
+  const parts = [];
+  for (let i = 0; i < 260; i++) { const a = Math.random() * Math.PI * 2, sp = (2 + Math.random() * 14) * devicePixelRatio; parts.push({ x: W / 2, y: H * 0.42, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, c: cols[i % cols.length], r: (1.5 + Math.random() * 4) * devicePixelRatio, d: Math.random() * 0.8 }); }
+  let bolts = [], t0 = performance.now(), last = t0;
+  function bolt() {
+    let x = Math.random() * W, y = 0; const pts = [[x, y]];
+    while (y < H * (0.5 + Math.random() * 0.5)) { x += (Math.random() - 0.5) * 90 * devicePixelRatio; y += (30 + Math.random() * 50) * devicePixelRatio; pts.push([x, y]); }
+    bolts.push({ pts, life: 0.35, c: cols[Math.floor(Math.random() * cols.length)] });
+  }
+  (function frame(now) {
+    const el = (now - t0) / 1000, dt = (now - last) / 1000; last = now;
+    if (ov.style.display === 'none') return;
+    cx.clearRect(0, 0, W, H);
+    if (Math.random() < (el < 2 ? 0.12 : 0.04)) bolt();
+    for (const b of bolts) {
+      b.life -= dt;
+      cx.globalAlpha = Math.max(0, b.life / 0.35); cx.strokeStyle = b.c; cx.lineWidth = 3 * devicePixelRatio; cx.shadowColor = b.c; cx.shadowBlur = 25 * devicePixelRatio;
+      cx.beginPath(); b.pts.forEach(([x, y], i) => i ? cx.lineTo(x, y) : cx.moveTo(x, y)); cx.stroke();
+      cx.lineWidth = 1.2 * devicePixelRatio; cx.strokeStyle = '#fff'; cx.stroke();
+    }
+    bolts = bolts.filter(b => b.life > 0);
+    cx.shadowBlur = 0;
+    for (const p of parts) {
+      if (el < p.d) continue;
+      p.x += p.vx; p.y += p.vy; p.vx *= 0.985; p.vy = p.vy * 0.985 + 0.05 * devicePixelRatio;
+      if (p.x < 0 || p.x > W || p.y > H) { const a = Math.random() * Math.PI * 2, sp = (2 + Math.random() * 10) * devicePixelRatio; p.x = W / 2; p.y = H * 0.42; p.vx = Math.cos(a) * sp; p.vy = Math.sin(a) * sp; }
+      cx.globalAlpha = 0.9; cx.fillStyle = p.c; cx.beginPath(); cx.arc(p.x, p.y, p.r, 0, Math.PI * 2); cx.fill();
+    }
+    cx.globalAlpha = 1;
+    requestAnimationFrame(frame);
+  })(t0);
+}
+$('sGo').addEventListener('click', () => { $('storm').style.display = 'none'; });
+
+// ---------- your armor shows on the character ----------
+function applyArmorLook(root, ar) {
+  root.traverse(o => {
+    if (!o.isMesh || !o.material || o.material.name !== 'Wolf3D_Outfit_Top') return;
+    if (!o.userData.orig) o.userData.orig = { c: o.material.color.clone(), m: o.material.metalness, r: o.material.roughness };
+    const O = o.userData.orig, metal = ar && ARMORS[ar.style].look >= 2;
+    if (ar) { o.material.color.set(ar.color); o.material.metalness = metal ? 0.85 : 0.1; o.material.roughness = metal ? 0.32 : 0.7; }
+    else { o.material.color.copy(O.c); o.material.metalness = O.m; o.material.roughness = O.r; }
+  });
+}
+function equipGear() {
+  if (avatar) applyArmorLook(avatar, currentArmor());
+  const sw = currentSword(), ar = currentArmor();
+  toast(`Sword: ${sw ? sw.name : 'Shovel'} · Armor: ${ar ? ar.name : 'none'}`);
+}
+
 // לבדיקות
 function equipDetector(d) {
   if (!avatarRoot) return;
@@ -1617,5 +2004,5 @@ function equipDetector(d) {
   toast(`Equipped: ${d.name}`);
 }
 
-window.__game = { tapMarker, get revealed() { return revealed; },  get save() { return save; }, addMaterial, get fight() { return fight; }, get items() { return items; }, get map() { return map; }, get state() { return state; }, get player() { return player; }, set player(p) { player = p; }, startDig, get bones() { return bones; } };
+window.__game = { tapMarker, get bosses() { return bosses; }, startBossFight, useAbility, get stormOn() { return stormOn(); }, get revealed() { return revealed; },  get save() { return save; }, addMaterial, get fight() { return fight; }, get items() { return items; }, get map() { return map; }, get state() { return state; }, get player() { return player; }, set player(p) { player = p; }, startDig, get bones() { return bones; } };
 

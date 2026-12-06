@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { Retargeter } from './retarget.js?v=25';
-import { fbm, makeRockTextures, displace, glowSprite } from './proc.js?v=25';
+import { Retargeter } from './retarget.js?v=26';
+import { fbm, makeRockTextures, displace, glowSprite } from './proc.js?v=26';
 
 // =====================================================================
 // The Pit: the fight moves to an underground cave with its own camera,
@@ -154,6 +154,7 @@ export class Arena {
     this.rt = new Retargeter(src, hero); tp.stop();
     this.heroIdle = mixer.clipAction(animsGltf.animations.find(a => /idle/i.test(a.name))); this.heroIdle.play();
     this.bones = {}; hero.traverse(o => { if (o.isBone) this.bones[o.name.replace(/^mixamorig:?/, '')] = o; });
+    this.makeShovel = makeShovel; this.toolLen = 1.25; this.two = true; this.isSword = false;
     this.shovel = makeShovel(); this.shovel.traverse(o => { if (o.isMesh) o.castShadow = true; });
     this.heroRoot.add(this.shovel);
     this.heroRoot.position.set(0, 0, 3.2);
@@ -163,7 +164,7 @@ export class Arena {
   heroPoint(x, y, z) { return this.heroRoot.localToWorld(new THREE.Vector3(-x, y, z)); }
 
   // ---------- monster ----------
-  buildMonster(m, tierColor) {
+  buildMonster(m, tierColor, boss) {
     if (this.monster) this.scene.remove(this.monster);
     const g = new THREE.Group();
     const col = new THREE.Color(m.color);
@@ -206,9 +207,15 @@ export class Arena {
       g.add(c);
     }
     const core = new THREE.PointLight(eyeC, 3 + m.tier, 5, 1.5); core.position.set(0, 1.6, 0.8); g.add(core);
-    const sc = 1.0 + m.tier * 0.13;
+    if (boss) {   // horns and a crown of crystals
+      const hm = new THREE.MeshStandardMaterial({ color: 0x1a1412, roughness: 0.4, metalness: 0.3, emissive: eyeC, emissiveIntensity: 0.4 });
+      [-1, 1].forEach(sd => { const h = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.55, 8), hm); h.position.set(sd * 0.2, 2.5, 0.1); h.rotation.z = -sd * 0.5; h.castShadow = true; g.add(h); });
+      for (let i = 0; i < 6; i++) { const c = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.7, 6), cm); const a = (i / 5 - 0.5) * 2.2; c.position.set(Math.sin(a) * 0.85, 2.1, -0.1); c.rotation.z = -a * 0.7; g.add(c); }
+      const aura = glowSprite(`rgba(${eyeC.r * 255 | 0},${eyeC.g * 255 | 0},${eyeC.b * 255 | 0},0.5)`, 5); aura.position.y = 1.6; g.add(aura);
+    }
+    const sc = (1.0 + m.tier * 0.13) * (boss ? 1.55 : 1);
     g.scale.setScalar(sc);
-    g.userData = { armL, armR, legL, legR, torso, head, rock, base: sc, eyeGlow };
+    g.userData = { armL, armR, legL, legR, torso, head, rock, base: sc, eyeGlow, em0: rock.emissive.clone() };
     g.position.set(0, -3.5, -3.2);
     this.monster = g; this.scene.add(g);
     this.rim.color.copy(eyeC); this.rim.intensity = 30;
@@ -216,11 +223,12 @@ export class Arena {
   }
 
   // ---------- lifecycle ----------
-  async enter(mat, tierColor) {
+  async enter(mat, tierColor, boss) {
     this.fade.style.opacity = 1;
     await new Promise(r => setTimeout(r, 450));
     this.resize();
-    this.buildMonster(mat, tierColor);
+    this.buildMonster(mat, tierColor, boss);
+    this.boss = !!boss;
     this.canvas.style.display = 'block';
     this.active = true;
     this.intro = 0; this.act = { type: 'idle', t: 0 };
@@ -236,6 +244,50 @@ export class Arena {
     this.fx.forEach(f => this.scene.remove(f.o)); this.fx = [];
     this.nums.innerHTML = '';
     this.fade.style.opacity = 0;
+  }
+
+  // ---------- weapon & armor ----------
+  setLoadout(sword, armorColor, armorMetal) {
+    this.heroRoot.remove(this.shovel);
+    this.shovel = sword || this.makeShovel();
+    this.shovel.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    this.heroRoot.add(this.shovel);
+    this.isSword = !!sword; this.two = sword ? !!sword.userData.two : true;
+    this.toolLen = sword ? sword.userData.len : 1.25;
+    this.trailColor = sword && sword.userData.trail ? sword.userData.trail : 0xfff0c0;
+    this.hero.traverse(o => {
+      if (!o.isMesh || !o.material || o.material.name !== 'Wolf3D_Outfit_Top') return;
+      if (!o.userData.orig) o.userData.orig = { c: o.material.color.clone(), m: o.material.metalness, r: o.material.roughness };
+      const O = o.userData.orig;
+      if (armorColor) { o.material.color.set(armorColor); o.material.metalness = armorMetal ? 0.85 : 0.1; o.material.roughness = armorMetal ? 0.32 : 0.7; }
+      else { o.material.color.copy(O.c); o.material.metalness = O.m; o.material.roughness = O.r; }
+    });
+  }
+  // special attack from a mutation
+  skill(name, color, hits, dmg, icon) {
+    this.act = { type: 'skill', t: 0, hits, dmg, color: new THREE.Color(color), done: 0 };
+    this.banner(`${icon} ${name}`, color);
+    this.beep(660, 0.25, 0.2, 'sawtooth'); setTimeout(() => this.beep(990, 0.3, 0.18, 'triangle'), 120);
+  }
+  banner(text, color) {
+    const el = document.createElement('div');
+    el.textContent = text;
+    Object.assign(el.style, { position: 'absolute', left: '50%', top: '27%', transform: 'translate(-50%,-50%) scale(.6)', fontWeight: 900, fontSize: '34px', color: '#fff',
+      textShadow: `0 0 18px ${color},0 0 40px ${color},0 4px 12px rgba(0,0,0,.8)`, whiteSpace: 'nowrap', transition: 'transform .35s cubic-bezier(.2,1.6,.4,1),opacity .5s', opacity: 1, letterSpacing: '.02em' });
+    this.nums.append(el);
+    requestAnimationFrame(() => { el.style.transform = 'translate(-50%,-50%) scale(1)'; });
+    setTimeout(() => { el.style.opacity = 0; }, 1000);
+    setTimeout(() => el.remove(), 1600);
+  }
+  monsterNum(text, color) {
+    if (!this.monster) return;
+    const at = this.monster.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.8, 2.1 * this.monster.userData.base, 0.6));
+    this.number(text, at, color);
+  }
+  heroNum(text, color) { this.number(text, this.heroRoot.position.clone().add(new THREE.Vector3(0, 2.2, 0)), color); }
+  monsterBurst(color, n = 16, speed = 3) {
+    if (!this.monster) return;
+    this.burst(this.monster.position.clone().add(new THREE.Vector3(0, 1.6 * this.monster.userData.base, 0.4)), color, n, speed);
   }
 
   // ---------- events from the fight ----------
@@ -294,8 +346,35 @@ export class Arena {
     ep.needsUpdate = true;
     this.fissure.material.opacity = 0.6 + Math.sin(t * 3) * 0.2;
 
-    // ---- monster ----
+    // ---- status effects on the monster ----
+    const st = (f && f.st) || {};
+    const frozen = st.freeze > 0, stunned = st.stun > 0;
     if (m && this.dying == null) {
+      if (frozen) { u.rock.emissive.set(0x9fe3ff); u.rock.emissiveIntensity = 2.2 + Math.sin(t * 8) * 0.3; }
+      else if (!u.rock.emissive.equals(u.em0)) u.rock.emissive.copy(u.em0);
+      this.stT = (this.stT || 0) + dt;
+      if (this.stT > 0.07) {
+        this.stT = 0;
+        const top = m.position.clone().add(new THREE.Vector3(0, 2.4 * u.base, 0));
+        const body = () => m.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.2 * u.base, (0.5 + Math.random() * 1.6) * u.base, (Math.random() - 0.5) * 0.8));
+        const spr = (at, col, v, life, size) => { const o = glowSprite(col, size); o.position.copy(at); this.scene.add(o); this.fx.push({ o, v, life, max: life, float: true }); };
+        if (st.burn && st.burn.t > 0) spr(body(), st.burnColor || 'rgba(255,120,30,0.95)', new THREE.Vector3(0, 1.6, 0), 0.6, 0.45);
+        if (stunned) { const a = t * 6 + Math.random(); spr(top.clone().add(new THREE.Vector3(Math.cos(a) * 0.5, 0, Math.sin(a) * 0.5)), 'rgba(255,235,90,1)', new THREE.Vector3(-Math.sin(a), 0.2, Math.cos(a)).multiplyScalar(1.2), 0.4, 0.3); }
+        if (st.weaken && st.weaken.t > 0 && Math.random() < 0.6) spr(body(), 'rgba(120,230,90,0.8)', new THREE.Vector3(0, -0.6, 0), 0.7, 0.3);
+        if (st.vuln && st.vuln.t > 0 && Math.random() < 0.5) spr(body(), 'rgba(255,70,70,0.8)', new THREE.Vector3(0, 0.4, 0), 0.6, 0.3);
+        if (frozen && Math.random() < 0.7) spr(body(), 'rgba(190,240,255,0.95)', new THREE.Vector3(0, 0.25, 0), 0.8, 0.28);
+      }
+    }
+    // hero shield bubble
+    if (!this.bubble) {
+      this.bubble = new THREE.Mesh(new THREE.SphereGeometry(1.15, 32, 16), new THREE.MeshBasicMaterial({ color: 0x8fd0ff, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false }));
+      this.scene.add(this.bubble);
+    }
+    this.bubble.visible = !!(f && (f.barrierUp || (st.parry > 0)));
+    if (this.bubble.visible) { this.bubble.material.color.set(st.parry > 0 ? 0xe8f4ff : 0x8fd0ff); this.bubble.position.copy(this.heroRoot.position).add(new THREE.Vector3(0, 1, 0)); this.bubble.material.opacity = 0.14 + Math.sin(t * 5) * 0.06; }
+
+    // ---- monster ----
+    if (m && this.dying == null && !frozen) {
       const ph = f.phase;
       if (ph === 'emerge') {
         const k = Math.min(1, f.phaseT / 1.6);
@@ -368,6 +447,27 @@ export class Arena {
         if (a.perfect) { this.slow = 0.35; this.slowT = 0.18; }
       }
       if (k >= 1) this.act = { type: 'idle', t: 0 };
+    } else if (a.type === 'skill') {
+      const dur = 0.35 + a.hits * 0.2;
+      lunge = Math.sin(Math.min(1, a.t / dur) * Math.PI) * 1.9;
+      const kk = Math.max(0, (a.t - 0.12) / 0.2);
+      const k = kk % 1;
+      if (k < 0.45) { const s = k / 0.45; R = [0.35, 1.3 + s * 0.4, 0.1 - s * 0.2]; B = [0.6, 1.2 + s * 1.0, -0.4 - s * 0.3]; }
+      else { const s = Math.min(1, (k - 0.45) / 0.3); R = [0.3 - s * 0.3, 1.7 - s * 0.6, -0.1 + s * 0.6]; B = [0.6 - s * 0.6, 2.2 - s * 1.9, -0.7 + s * 2.0]; }
+      if (a.t > 0.1 && a.t < dur) this.heroRoot.userData.spin = Math.sin(Math.min(1, a.t / dur) * Math.PI) * 0.4;
+      const due = Math.floor(kk + 0.4);
+      if (due > a.done && a.done < a.hits && this.monster) {
+        a.done++;
+        this.monster.userData.hitT = 0.2;
+        const at = this.monster.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 1.6 * this.monster.userData.base, 0.6));
+        this.burst(at, a.color.getHex(), 26, 5);
+        this.burst(at, 0xffffff, 10, 3);
+        this.number(String(Math.round(a.dmg / a.hits)), at.clone().add(new THREE.Vector3(0, 0.7, 0)), '#' + a.color.getHexString());
+        this.shake = 0.55; this.slow = 0.4; this.slowT = 0.12;
+        this.beep(300 + a.done * 120, 0.12, 0.2, 'square');
+        if (a.done === a.hits) { this.shock(this.monster.position.clone(), a.color.getHex()); this.flash = 0.6; }
+      }
+      if (a.t >= dur + 0.15) { this.act = { type: 'idle', t: 0 }; this.heroRoot.userData.spin = 0; }
     } else if (a.type === 'whiff') {
       const k = a.t / 0.4; lunge = Math.sin(Math.min(1, k) * Math.PI) * 0.6;
       if (k >= 1) this.act = { type: 'idle', t: 0 };
@@ -379,16 +479,27 @@ export class Arena {
       const k = Math.min(1, a.t / 0.4); lunge = -Math.sin(k * Math.PI) * 0.7;
       if (k >= 1) this.act = { type: 'idle', t: 0 };
     } else {
-      // ready stance: shovel held across the body
-      R = [0.15, 1.15, 0.3]; B = [-0.35, 0.55 + Math.sin(t * 2) * 0.03, 1.1];
+      // ready stance: shovel across the body, sword raised forward
+      if (this.isSword) { R = [0.2, 1.1, 0.35]; B = [-0.05, 1.75 + Math.sin(t * 2) * 0.04, 0.95]; }
+      else { R = [0.15, 1.15, 0.3]; B = [-0.35, 0.55 + Math.sin(t * 2) * 0.03, 1.1]; }
     }
     this.heroRoot.position.set(base.x + side, -crouch, base.z - lunge);
+    this.heroRoot.rotation.y = Math.PI + (this.heroRoot.userData.spin || 0);
     this.heroRoot.updateMatrixWorld(true);
     const RW = this.heroPoint(...R);
     let BW = this.heroPoint(...B);
-    BW = RW.clone().add(BW.sub(RW).normalize().multiplyScalar(1.25));
+    const dirW = BW.sub(RW).normalize();
+    BW = RW.clone().add(dirW.clone().multiplyScalar(1.25));
     ik(this.bones, 'Right', RW, this.heroPoint(0.7, 0.9, -0.4));
-    ik(this.bones, 'Left', RW.clone().lerp(BW, 0.4), this.heroPoint(-0.7, 0.7, 0.1));
+    if (!this.isSword) ik(this.bones, 'Left', RW.clone().lerp(BW, 0.4), this.heroPoint(-0.7, 0.7, 0.1));
+    else if (this.two) ik(this.bones, 'Left', RW.clone().add(dirW.clone().multiplyScalar(-0.09)), this.heroPoint(-0.7, 0.7, 0.1));
+    else ik(this.bones, 'Left', this.heroPoint(-0.34, 1.0, 0.15), this.heroPoint(-0.7, 0.9, -0.3));
+    // glowing trail behind the blade while swinging
+    if ((a.type === 'attack' || a.type === 'skill') && this.isSword) {
+      const tip = RW.clone().add(dirW.clone().multiplyScalar(this.toolLen * 0.85));
+      const col = a.type === 'skill' ? '#' + a.color.getHexString() : '#' + new THREE.Color(this.trailColor).getHexString();
+      for (let i = 0; i < 2; i++) { const o = glowSprite(col, 0.32); o.position.copy(tip).addScaledVector(dirW, -i * 0.25); this.scene.add(o); this.fx.push({ o, v: new THREE.Vector3(), life: 0.22, max: 0.22, float: true }); }
+    }
     const hand = this.bones.RightHand ? this.bones.RightHand.getWorldPosition(new THREE.Vector3()) : RW;
     this.shovel.position.copy(this.heroRoot.worldToLocal(hand.clone()));
     this.shovel.lookAt(BW);
@@ -404,13 +515,14 @@ export class Arena {
         continue;
       }
       if (e.ring) { const k = 1 - e.life / e.max; e.o.scale.setScalar(1 + k * 8); e.o.material.opacity = 0.9 * (1 - k); }
+      else if (e.float) { e.o.position.addScaledVector(e.v, dt); e.o.material.opacity = e.life / e.max; }
       else {
         e.v.y -= (e.chunk ? 9.8 : 3) * dt; e.o.position.addScaledVector(e.v, dt);
         if (e.chunk && e.o.position.y < 0.05) { e.o.position.y = 0.05; e.v.multiplyScalar(0.4); e.v.y = Math.abs(e.v.y) * 0.3; }
         if (e.chunk) { e.o.rotation.x += dt * 4; e.o.rotation.y += dt * 3; }
         else e.o.material.opacity = e.life / e.max;
       }
-      if (e.life <= 0) { this.scene.remove(e.o); this.fx.splice(i, 1); }
+      if (e.life <= 0) { this.scene.remove(e.o); if (e.o.isSprite) e.o.material.dispose(); this.fx.splice(i, 1); }
     }
 
     // ---- camera ----
@@ -424,8 +536,9 @@ export class Arena {
       look = new THREE.Vector3(0, 1.4, -2.5);
     } else {
       // over-the-shoulder: hero in the lower left, monster in the middle
-      pos = new THREE.Vector3(1.9 + this.heroRoot.position.x * 0.35, 3.0, 3.2 + 5.2 - Math.min(0.6, (3.2 - this.heroRoot.position.z) * 0.3));
-      look = new THREE.Vector3(-0.25 + this.heroRoot.position.x * 0.2, 1.55, -2.4);
+      const bz = this.boss ? 2.6 : 0, by = this.boss ? 1.1 : 0;   // a boss is huge: step back
+      pos = new THREE.Vector3(1.9 + this.heroRoot.position.x * 0.35, 3.0 + by, 3.2 + 5.2 + bz - Math.min(0.6, (3.2 - this.heroRoot.position.z) * 0.3));
+      look = new THREE.Vector3(-0.25 + this.heroRoot.position.x * 0.2, 1.55 + by * 0.9, -2.4);
     }
     if (!this.camPos) this.camPos = pos.clone();
     this.camPos.lerp(pos, 1 - Math.exp(-dtReal * 4));
