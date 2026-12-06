@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=12';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=12';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=12';
-import { Retargeter } from './retarget.js?v=12';
-import { Arena } from './arena.js?v=12';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=12';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=12';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=13';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=13';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=13';
+import { Retargeter } from './retarget.js?v=13';
+import { Arena } from './arena.js?v=13';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=13';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=13';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -23,10 +23,8 @@ const HERO_URL = 'models/hero.glb';                         // realistic avatar 
 const ANIMS_URL = 'models/anims.glb';                        // idle / walk / run, retargeted onto the hero
 const CHARACTER_FACES_BACK = false;
 const CHAR_HEIGHT = 1.75;                                    // metres
-const ITEMS_TARGET = 14;                                      // how many hidden things stay around you
 const ITEM_RANGE = 26;                                       // detector hears an item from this far (metres)
 const BASE_ZOOM = 18.6;
-const SPAWN_MIN_GAP = 45, SPAWN_MAX_GAP = 100;                // seconds between new hidden things appearing
 
 const $ = id => document.getElementById(id);
 
@@ -88,8 +86,8 @@ let facing = 0;                     // where the character faces (degrees)
 let camBearing = 0;
 let follow = true;
 let speed = 0;                      // m/s
-let items = [];                     // hidden buried things: {pos, kind: 'find'|'battery'}
-let nextSpawnAt = 0;
+let items = [];                     // hidden buried things near you (same for every player)
+let lastScan = 0, lastScanPos = null;
 let boostUntil = 0;
 let state = 'search';               // search | dig | reveal | found
 let soundOn = true;
@@ -119,7 +117,6 @@ $('playBtn').addEventListener('click', async () => {
   started = true;
   $('startCard').style.display = 'none';
   if (TEST) $('joy').style.display = 'block';
-  nextSpawnAt = performance.now() + 15000;
 });
 
 function startGPS() {
@@ -131,7 +128,7 @@ function startGPS() {
     if (!located) {
       located = true;
       player = { ...gpsTarget };
-      if (map && map.loaded()) { setOrigin(player); items = []; fillItems(true); }
+      if (map && map.loaded()) { setOrigin(player); scanWorld(true); }
     }
   }, err => {
     if (err.code === 1) gpsDenied = true;
@@ -182,7 +179,7 @@ function initMap() {
   map.on('load', () => {
     if (!OFFLINE) tweakStyle();
     map.addLayer(threeLayer);
-    if (located) fillItems(true);
+    if (located) scanWorld(true);
     requestAnimationFrame(tick);
   });
   map.on('error', e => console.warn('map error', e && e.error));
@@ -222,18 +219,66 @@ function tweakStyle() {
 }
 
 // Hidden items: nothing is shown on the map. Only the detector knows.
-function newItem(minD, maxD) {
-  const pos = offsetLL(player, minD + Math.random() * (maxD - minD), Math.random() * 360);
-  const r = Math.random();
-  if (r < 0.06) return { pos, kind: 'battery' };
-  if (r < 0.6) return { pos, kind: 'material' };
-  return { pos, kind: 'find' };
+// =====================================================================
+// One shared world. The ground is split into a fixed grid. Whether a cell has
+// something buried, where it is, what it is, and when it comes and goes are all
+// worked out from the cell number and the clock, the same way on every phone.
+// So you and your friends see the same things in the same places, and each of
+// you can dig up your own copy. What you already dug is remembered on your phone.
+// =====================================================================
+const CELL = 50;                       // metres
+const DENSITY = 0.12;                  // chance a cell has something at a given time
+const SCAN_RADIUS = 320;
+const M_PER_DEG_LAT = 110540, M_PER_DEG_LON = 111320 * Math.cos(toRad(31.5));   // fixed for everyone
+function h32(a, b, c) {
+  let h = (a * 374761393 + b * 668265263 + c * 2147483647) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16;
+  h = Math.imul(h ^ (h >>> 15), 2246822519); h ^= h >>> 13;
+  return h >>> 0;
 }
-function fillItems(initial) {
-  // drop the ones you walked far away from, keep the area stocked
-  items = items.filter(it => distM(player, it.pos) < 450);
-  let need = ITEMS_TARGET - items.length;
-  while (need-- > 0) items.push(initial ? newItem(12, 260) : newItem(60, 300));
+function mulberry(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+// run a roll with a fixed seed so everyone gets the same result
+function seeded(seed, fn) { const r = Math.random; Math.random = mulberry(seed); try { return fn(); } finally { Math.random = r; } }
+
+let dug = {};
+try { dug = JSON.parse(localStorage.getItem('dug') || '{}'); } catch (e) {}
+function markDug(id) {
+  const now = Date.now();
+  dug[id] = now;
+  for (const k in dug) if (now - dug[k] > 3 * 86400000) delete dug[k];   // forget after 3 days
+  try { localStorage.setItem('dug', JSON.stringify(dug)); } catch (e) {}
+}
+
+function cellItem(cx, cy, tSec) {
+  // each cell refreshes on its own rhythm (20–40 min), so things keep appearing
+  const period = 1200 + h32(cx, cy, 11) % 1200;
+  const phase = h32(cx, cy, 12) % period;
+  const win = Math.floor((tSec + phase) / period);
+  const seed = h32(cx, cy, win);
+  if (seed / 4294967296 >= DENSITY) return null;
+  const r = mulberry(seed);
+  r();
+  const x = (cx + 0.1 + r() * 0.8) * CELL, y = (cy + 0.1 + r() * 0.8) * CELL;
+  const k = r();
+  const kind = k < 0.06 ? 'battery' : k < 0.6 ? 'material' : 'find';
+  return { id: `${cx}_${cy}_${win}`, pos: { lat: y / M_PER_DEG_LAT, lon: x / M_PER_DEG_LON }, kind, seed };
+}
+function scanWorld(force) {
+  const now = Date.now();
+  if (!force && now - lastScan < 3000 && lastScanPos && distM(lastScanPos, player) < 15) return;
+  lastScan = now; lastScanPos = { ...player };
+  const px = player.lon * M_PER_DEG_LON, py = player.lat * M_PER_DEG_LAT;
+  const c0x = Math.floor((px - SCAN_RADIUS) / CELL), c1x = Math.floor((px + SCAN_RADIUS) / CELL);
+  const c0y = Math.floor((py - SCAN_RADIUS) / CELL), c1y = Math.floor((py + SCAN_RADIUS) / CELL);
+  const tSec = Math.floor(now / 1000);
+  const keep = activeItem;
+  items = [];
+  for (let cx = c0x; cx <= c1x; cx++) for (let cy = c0y; cy <= c1y; cy++) {
+    const it = cellItem(cx, cy, tSec);
+    if (!it || dug[it.id]) continue;
+    if (keep && keep.id === it.id) { items.push(keep); continue; }
+    items.push(it);
+  }
 }
 
 // =====================================================================
@@ -570,7 +615,7 @@ function tick(now) {
   updateFight(dt, now);
   const busy = state !== 'search';
   if (busy !== tick.busy) { document.body.classList.toggle('busy', busy); tick.busy = busy; }
-  updateSpawns(now);
+  if (state === 'search' && located) scanWorld(false);
 
   // מיקום רחוק מדי מהמקור: מאפסים כדי לשמור על דיוק
   if (origin && distM(origin, player) > 1500) setOrigin(player);
@@ -694,13 +739,13 @@ function startDig(item) {
   // decide now what is down there, so the minigame matches its rarity
   const det = currentDetector();
   currentMat = null;
+  const sd = item.seed || Math.floor(Math.random() * 1e9);
   if (item.kind === 'battery') { currentFind = BATTERY; currentMuts = []; }
   else if (item.kind === 'material') {
-    currentMat = rollMaterial(det.luck);
-    currentQty = rollQuantity(currentMat);
+    seeded(sd, () => { currentMat = rollMaterial(det.luck); currentQty = rollQuantity(currentMat); });
     currentFind = { rar: MAT_TO_RAR[currentMat.tier] };
     currentMuts = [];
-  } else { currentFind = pickFind(det.luck); currentMuts = rollMutations(); }
+  } else { seeded(sd, () => { currentFind = pickFind(det.luck); currentMuts = rollMutations(); }); }
   currentValue = currentFind === BATTERY || currentMat ? 0 : valueOf(currentFind, currentMuts);
   const base = RARITY[currentFind.rar];
   const hard = 1 + currentMuts.length * 0.12;
@@ -765,7 +810,7 @@ function lostIt() {
   state = 'lost';
   toast('It slipped away into the dirt...', 2600);
   beep(300, 0.25, 0.15, 'sawtooth'); setTimeout(() => beep(200, 0.35, 0.15, 'sawtooth'), 180);
-  if (activeItem) items = items.filter(it => it !== activeItem);
+  if (activeItem) { if (activeItem.id) markDug(activeItem.id); items = items.filter(it => it !== activeItem); }
   setTimeout(backToSearch, 1500);
 }
 // finger / mouse moves your line
@@ -830,7 +875,7 @@ function showFound() {
 }
 $('nextBtn').addEventListener('click', () => {
   $('found').style.display = 'none';
-  if (activeItem) items = items.filter(it => it !== activeItem);
+  if (activeItem) { if (activeItem.id) markDug(activeItem.id); items = items.filter(it => it !== activeItem); }
   backToSearch();
 });
 function backToSearch() {
@@ -838,7 +883,7 @@ function backToSearch() {
   if (findLight) { avatarRoot.remove(findLight); findLight = null; }
   holeMesh.visible = false; moundMesh.visible = false;
   activeItem = null;
-  fillItems(false);
+  scanWorld(true);
   state = 'search';
   $('panel').style.display = 'flex';
   if (TEST) $('joy').style.display = 'block';
@@ -1004,7 +1049,7 @@ async function endFightLost() {
   $('fight').style.display = 'none';
   fight = null;
   await arena.exit();
-  if (activeItem) items = items.filter(it => it !== activeItem);
+  if (activeItem) { if (activeItem.id) markDug(activeItem.id); items = items.filter(it => it !== activeItem); }
   toast('The material is gone...', 2200);
   backToSearch();
 }
@@ -1169,14 +1214,6 @@ function setHint(t) { if (t !== lastHint) { $('hint').textContent = t; lastHint 
 // New hidden things keep appearing over time (silently)
 // =====================================================================
 const BATTERY = { id: 'battery', name: 'Detector Battery Pack', period: 'Power-up', rar: 'junk', desc: 'Your detector reaches almost twice as far for the next 2 minutes.' };
-function updateSpawns(now) {
-  if (!located || !started || now < nextSpawnAt) return;
-  nextSpawnAt = now + (SPAWN_MIN_GAP + Math.random() * (SPAWN_MAX_GAP - SPAWN_MIN_GAP)) * 1000;
-  const n = 1;
-  for (let i = 0; i < n && items.length < ITEMS_TARGET + 6; i++) items.push(newItem(30, 200));
-  fillItems(false);
-}
-
 // =====================================================================
 // צליל
 // =====================================================================
@@ -1223,7 +1260,7 @@ function vib(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e)
 function setFollow(v) { follow = v; $('swFollow').classList.toggle('on', v); }
 $('swFollow').addEventListener('click', () => setFollow(!follow));
 $('swSound').addEventListener('click', () => { soundOn = !soundOn; $('swSound').classList.toggle('on', soundOn); });
-$('respawnBtn').addEventListener('click', () => { if (located && state === 'search') { items = []; fillItems(true); toast('Everything around you has been reburied'); } closeMenu(); });
+
 $('menuBtn').addEventListener('click', openMenu);
 $('closeMenu').addEventListener('click', closeMenu);
 $('menu').addEventListener('click', e => { if (e.target.id === 'menu') closeMenu(); });

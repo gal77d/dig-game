@@ -194,7 +194,7 @@ body.busy #side,body.busy #hud{opacity:0;pointer-events:none}
 
 <div id="startCard" class="glass">
   <h1>Relic Hunter</h1>
-  <p>Nothing is marked on the map. Finds from thousands of years of history are buried all around you, and more keep turning up. Walk, sweep your phone like a metal detector, and dig when it screams.</p>
+  <p>Nothing is marked on the map. Finds from thousands of years of history are buried all around you, the same for every player, and more keep turning up. Walk, sweep your phone like a metal detector, and dig when it screams.</p>
   <button class="btn primary" id="playBtn">Start detecting</button>
   <div id="startErr"></div>
 </div>
@@ -204,7 +204,7 @@ body.busy #side,body.busy #hud{opacity:0;pointer-events:none}
     <h2>Settings</h2>
     <div class="row"><span>Camera follows compass</span><div class="switch on" id="swFollow"></div></div>
     <div class="row"><span>Sound</span><div class="switch on" id="swSound"></div></div>
-    <div class="row"><span>Rebury everything around me</span><button class="small" id="respawnBtn">Reshuffle</button></div>
+    <div class="row"><span>Shared world</span><span style="color:#a8a395;font-size:13px">Same finds for every player</span></div>
     <div class="row"><span>Version</span><span id="ver" style="color:#a8a395"></span></div>
     <button class="btn primary" id="openCol" style="margin-top:16px">Open collection</button>
     <button class="btn" id="closeMenu" style="background:rgba(255,255,255,.08);color:#f4f1ea">Close</button>
@@ -280,7 +280,7 @@ body.busy #side,body.busy #hud{opacity:0;pointer-events:none}
 <script>
 // Always pick up the newest version: check for an updated service worker
 // on every launch and reload once when it takes over.
-window.APP_VERSION = '12';
+window.APP_VERSION = '13';
 document.getElementById('ver').textContent = window.APP_VERSION;
 if ('serviceWorker' in navigator) {
   let reloaded = false;
@@ -288,6 +288,6 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 }
 </script>
-<script type="module" src="js/game.js?v=12"></script>
+<script type="module" src="js/game.js?v=13"></script>
 </body>
 </html>
