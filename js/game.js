@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=16';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=16';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=16';
-import { Retargeter } from './retarget.js?v=16';
-import { Arena } from './arena.js?v=16';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=16';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=16';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=17';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=17';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=17';
+import { Retargeter } from './retarget.js?v=17';
+import { Arena } from './arena.js?v=17';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=17';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=17';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -251,7 +251,7 @@ function markDug(id) {
 
 // Two grids: the whole country, and a much denser, faster one over Herzliya.
 const REGIONS = [
-  { tag: 'h', cell: 22, density: 0.4, minP: 300, varP: 300,    // Herzliya: refresh every 5–10 min
+  { tag: 'h', cell: 30, density: 0.15, minP: 480, varP: 420,   // Herzliya: refresh every 8–15 min
     box: { s: 32.135, n: 32.205, w: 34.765, e: 34.875 } },
   { tag: '', cell: CELL, density: DENSITY, minP: 600, varP: 600 }
 ];
@@ -283,12 +283,12 @@ const passing = {};
 function pullCloser(it) {
   const d = distM(player, it.pos);
   const range = currentDetector().range;
-  if (d < range || d > 90) { delete passing[it.id]; return; }
+  if (d < range || d > 70) { delete passing[it.id]; return; }
   const p = passing[it.id] || (passing[it.id] = { min: d });
   if (d < p.min) p.min = d;
-  // you got fairly close and are now walking away from it: move it 60% of the way towards you
-  if (d > p.min + 12) {
-    const np = offsetLL(it.pos, Math.min(d - 10, d * 0.6), bearingDeg(it.pos, player));
+  // you got fairly close and are now walking away from it: move it 40% of the way towards you
+  if (d > p.min + 15) {
+    const np = offsetLL(it.pos, Math.min(d - 12, d * 0.4), bearingDeg(it.pos, player));
     it.pos = np; moved[it.id] = [np.lat, np.lon];
     delete passing[it.id];
     try { localStorage.setItem('moved', JSON.stringify(moved)); } catch (e) {}
