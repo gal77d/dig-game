@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=7';
+import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=9';
 
 // =====================================================================
 // Forge: put 3–4 materials in the crucible, play smelt → pour → hammer,

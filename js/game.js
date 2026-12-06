@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=7';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=7';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=7';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=9';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=9';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=9';
+import { Retargeter } from './retarget.js?v=9';
+import { Arena } from './arena.js?v=9';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
 // Settings
@@ -14,8 +17,9 @@ const OFFLINE = PARAMS.has('offline');                       // blank map, for t
 const TEST = PARAMS.has('test');                             // dev only: joystick instead of GPS
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const DEFAULT_START = { lat: 32.0853, lon: 34.7818 };        // Tel Aviv, until GPS answers
-const CHARACTER_URL = 'models/character.glb';                // can be swapped for a Mixamo .fbx
-const CHARACTER_FACES_BACK = true;                           // placeholder faces -Z; Mixamo characters usually face +Z
+const HERO_URL = 'models/hero.glb';                         // realistic avatar (Ready Player Me style rig)
+const ANIMS_URL = 'models/anims.glb';                        // idle / walk / run, retargeted onto the hero
+const CHARACTER_FACES_BACK = false;
 const CHAR_HEIGHT = 1.75;                                    // metres
 const ITEMS_TARGET = 14;                                      // how many hidden things stay around you
 const ITEM_RANGE = 26;                                       // detector hears an item from this far (metres)
@@ -254,6 +258,7 @@ const threeLayer = {
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    new RGBELoader().load('lib/env.hdr', t => { scene.environment = pmrem.fromEquirectangular(t).texture; t.dispose(); });
     scene.environmentIntensity = 0.55;
 
     scene.add(new THREE.HemisphereLight(0xe4ecf2, 0x5d5240, 1.3));
@@ -275,7 +280,7 @@ const threeLayer = {
     camera3.projectionMatrix = new THREE.Matrix4().fromArray(matrix).multiply(l);
     renderer.resetState();
     renderer.render(scene, camera3);
-    map.triggerRepaint();
+    if (!(arena && arena.active)) map.triggerRepaint();
   }
 };
 
@@ -390,35 +395,57 @@ function makeShovel() {
 }
 
 // ---------- טעינת הדמות ----------
-function loadCharacter() {
-  const done = (root, clips) => {
-    avatar = root;
-    avatar.traverse(o => {
-      if (o.isMesh) { o.frustumCulled = false; }
-      if (o.isBone) {
-        const key = o.name.replace(/^mixamorig:?/, '').replace(/^.*:/, '');
-        if (!bones[key]) bones[key] = o;
-      }
-    });
-    mixer = new THREE.AnimationMixer(avatar);
-    const find = re => clips.find(c => re.test(c.name));
-    const map_ = { idle: find(/idle/i), walk: find(/walk/i), run: find(/run/i) };
-    for (const k in map_) if (map_[k]) actions[k] = mixer.clipAction(map_[k]);
-    play('idle', 0);
-    // נרמול גובה
-    mixer.update(0);
-    avatar.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(avatar);
-    const h = box.max.y - box.min.y;
-    if (h > 0) avatar.scale.multiplyScalar(CHAR_HEIGHT / h);
-    if (CHARACTER_FACES_BACK) avatar.rotation.y = Math.PI;
-    avatarRoot.add(avatar);
-  };
-  if (CHARACTER_URL.toLowerCase().endsWith('.fbx')) {
-    new FBXLoader().load(CHARACTER_URL, obj => done(obj, obj.animations || []), undefined, e => toast('Could not load the character'));
-  } else {
-    new GLTFLoader().load(CHARACTER_URL, gltf => done(gltf.scene, gltf.animations || []), undefined, e => toast('Could not load the character'));
+let heroGltf = null, animsGltf = null, retarget = null, arena = null;
+// Field outfit: plain shirt/jacket, dark trousers, short dark hair. No hat or beard.
+function dressHero(root) {
+  let head = null, headMesh = null;
+  root.traverse(o => {
+    if (o.isBone && o.name === 'Head') head = o;
+    if (!o.isMesh) return;
+    o.frustumCulled = false;
+    const n = o.material.name;
+    if (n === 'Wolf3D_Headwear' || n === 'Wolf3D_Beard') o.visible = false;
+    if (n === 'Wolf3D_Outfit_Top') { o.material = o.material.clone(); o.material.map = null; o.material.color.set(0x6f6a52); o.material.roughness = 0.9; }
+    if (n === 'Wolf3D_Outfit_Bottom') { o.material = o.material.clone(); o.material.map = null; o.material.color.set(0x34363b); o.material.roughness = 0.85; }
+    if (n === 'Wolf3D_Skin' && o.name.includes('Head')) headMesh = o;
+  });
+  if (head && headMesh) {
+    root.updateMatrixWorld(true);
+    const hb = new THREE.Box3().setFromObject(headMesh), sz = hb.getSize(new THREE.Vector3()), cen = hb.getCenter(new THREE.Vector3());
+    const r0 = sz.x * 0.415;
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(r0, 40, 20, 0, Math.PI * 2, 0, Math.PI * 0.5), new THREE.MeshStandardMaterial({ color: 0x2a1d14, roughness: 0.95 }));
+    head.add(hair);
+    hair.position.copy(head.worldToLocal(new THREE.Vector3(cen.x, hb.max.y - r0 * 0.98, cen.z - sz.z * 0.05)));
+    hair.quaternion.copy(head.getWorldQuaternion(new THREE.Quaternion()).invert());
+    hair.rotateX(-0.42); hair.scale.set(1.02, 1, sz.z / sz.x);
   }
+}
+async function loadCharacter() {
+  try {
+    const L = new GLTFLoader();
+    [heroGltf, animsGltf] = await Promise.all([L.loadAsync(HERO_URL), L.loadAsync(ANIMS_URL)]);
+  } catch (e) { toast('Could not load the character'); return; }
+  const hero = heroGltf.scene;
+  dressHero(hero);
+  // the animation skeleton stays invisible; its motion is copied onto the hero every frame
+  const src = animsGltf.scene; src.rotation.y = Math.PI; src.visible = false;
+  const holder = new THREE.Group(); holder.add(hero, src);
+  mixer = new THREE.AnimationMixer(src);
+  const clips = animsGltf.animations;
+  const tp = mixer.clipAction(clips.find(c => /tpose/i.test(c.name)));
+  tp.play(); mixer.update(0); holder.updateMatrixWorld(true);
+  retarget = new Retargeter(src, hero);
+  tp.stop();
+  const find = re => clips.find(c => re.test(c.name));
+  for (const [k, re] of [['idle', /idle/i], ['walk', /walk/i], ['run', /run/i]]) { const c = find(re); if (c) actions[k] = mixer.clipAction(c); }
+  play('idle', 0);
+  hero.traverse(o => { if (o.isBone) { const key = o.name.replace(/^mixamorig:?/, ''); if (!bones[key]) bones[key] = o; } });
+  const box = new THREE.Box3().setFromObject(hero);
+  const h = box.max.y - box.min.y;
+  if (h > 0) holder.scale.setScalar(CHAR_HEIGHT / h);
+  avatar = holder;
+  avatarRoot.add(avatar);
+  arena = new Arena({ heroGltf, animsGltf, makeShovel, dressHero, beep });
 }
 function play(name, fade = 0.3) {
   const a = actions[name] || actions.idle;
@@ -513,6 +540,7 @@ function tick(now) {
     else play('idle');
     if (current && actions.walk === current) current.timeScale = Math.max(0.7, Math.min(1.4, speed / 1.3));
     mixer.update(dt);
+    if (retarget) retarget.apply();
     avatar.updateMatrixWorld(true);
 
     if (state === 'search') poseDetector(dt);
@@ -577,7 +605,7 @@ function updateCamera(dt) {
   } else {
     camBearing = map.getBearing();
   }
-  map.jumpTo({ center: [player.lon, player.lat], bearing: camBearing });
+  if (!(arena && arena.active)) map.jumpTo({ center: [player.lon, player.lat], bearing: camBearing });
 }
 
 // ---------- תנוחה עם גלאי ----------
@@ -802,10 +830,9 @@ function backToSearch() {
 // =====================================================================
 const MONSTER_KIND = { metal: 'Golem', stone: 'Golem', gem: 'Crystalback', crystal: 'Shardling', organic: 'Husk', cosmic: 'Wraith' };
 let fight = null;
-let monster = null;
 let keyTilt = 0, keyTiltUntil = 0;
 
-function startFight() {
+async function startFight() {
   const m = currentMat, t = m.tier;
   fight = {
     mat: m, t,
@@ -816,107 +843,38 @@ function startFight() {
     ringTime: Math.max(0.65, 1.5 - 0.13 * t),
     gap: Math.max(1.4, 3.0 - 0.25 * t),
     windup: Math.max(0.5, 1.15 - 0.09 * t),
-    tries: 3,
-    ring: 0, ringCool: 0,
-    phase: 'emerge', phaseT: 0, nextAtk: 0, side: 1, dodged: false,
-    over: false
+    tries: 3, ring: 0, ringCool: 0,
+    phase: 'entering', phaseT: 0, nextAtk: 0, side: 1, dodged: false
   };
   fight.mHp = fight.mMax;
-  monster = buildMonster(m);
-  monster.position.set(0, -2.2, 0.95);
-  avatarRoot.add(monster);
+  state = 'fight';
   $('mName').textContent = fight.name;
   $('mTier').textContent = MAT_TIERS[t].label;
   $('mTier').style.background = MAT_TIERS[t].color;
   $('fEnd').style.display = 'none';
   $('dodge').style.display = 'none';
   updateFightUI();
-  $('fight').style.display = 'flex';
-  state = 'fight';
-  toast(`A ${fight.name} climbs out of the hole!`, 2600);
   beep(140, 0.5, 0.25, 'sawtooth'); setTimeout(() => beep(110, 0.6, 0.25, 'sawtooth'), 250);
   vib([200, 80, 200]);
-}
-
-function buildMonster(m) {
-  const g = new THREE.Group();
-  const col = new THREE.Color(m.color);
-  const isGem = m.kind === 'gem' || m.kind === 'crystal';
-  const body = new THREE.MeshStandardMaterial({
-    color: col, flatShading: true,
-    metalness: m.kind === 'metal' || m.kind === 'cosmic' ? 0.75 : 0.1,
-    roughness: isGem ? 0.15 : 0.55,
-    emissive: m.glow ? col.clone().multiplyScalar(0.25) : 0x000000
-  });
-  const dark = new THREE.MeshStandardMaterial({ color: col.clone().multiplyScalar(0.45), flatShading: true, roughness: 0.8, metalness: 0.3 });
-  const eyeC = new THREE.Color(MAT_TIERS[m.tier].color);
-  const eye = new THREE.MeshStandardMaterial({ color: eyeC, emissive: eyeC, emissiveIntensity: 2.2 });
-  const torso = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 0), body); torso.scale.set(1.1, 1.15, 0.8); torso.position.y = 1.05;
-  const head = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), body); head.position.set(0, 1.62, 0.05);
-  const e1 = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), eye); e1.position.set(-0.08, 1.65, 0.24);
-  const e2 = e1.clone(); e2.position.x = 0.08;
-  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.62, 0.22), dark); legL.position.set(-0.2, 0.31, 0);
-  const legR = legL.clone(); legR.position.x = 0.2;
-  const arm = (side) => {
-    const pivot = new THREE.Group(); pivot.position.set(side * 0.55, 1.35, 0);
-    const a = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.75, 0.2), dark); a.position.y = -0.36;
-    const fist = new THREE.Mesh(new THREE.DodecahedronGeometry(0.16, 0), body); fist.position.y = -0.78;
-    pivot.add(a, fist); return pivot;
-  };
-  const armL = arm(-1), armR = arm(1);
-  g.add(torso, head, e1, e2, legL, legR, armL, armR);
-  // crystals on the back for gems; glowing core for rare ones
-  if (isGem || m.tier >= 3) {
-    const cm = new THREE.MeshStandardMaterial({ color: col, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.85, emissive: col.clone().multiplyScalar(0.4) });
-    for (let i = 0; i < 5 + m.tier; i++) {
-      const c = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.35 + Math.random() * 0.25, 5), cm);
-      const a = (i / (5 + m.tier)) * Math.PI - Math.PI / 2;
-      c.position.set(Math.sin(a) * 0.35, 1.25 + Math.cos(a) * 0.25, -0.3);
-      c.rotation.set(-0.6, 0, -a * 0.8);
-      g.add(c);
-    }
-  }
-  if (m.tier >= 4) { const l = new THREE.PointLight(eyeC, 2.5, 3); l.position.set(0, 1.3, 0.6); g.add(l); }
-  const sc = 0.9 + m.tier * 0.12;
-  g.scale.setScalar(sc);
-  g.rotation.y = Math.PI;                        // face the player
-  g.userData = { armL, armR, torso, body, baseScale: sc };
-  return g;
+  toast(`A ${fight.name} drags you underground!`, 2200);
+  await arena.enter(m, MAT_TIERS[t].color);
+  $('fight').style.display = 'flex';
+  fight.phase = 'emerge'; fight.phaseT = 0;
 }
 
 function updateFight(dt, now) {
-  if (state !== 'fight' || !fight || !monster) return;
+  if (arena && arena.active) arena.update(dt, fight);
+  if (state !== 'fight' || !fight) return;
   const f = fight;
-  f.phaseT += dt;
-  const u = monster.userData;
+  const sdt = dt * (arena ? arena.slow : 1);
+  f.phaseT += sdt;
+  if (f.phase === 'entering' || f.phase === 'down' || f.phase === 'dead') return;
+  if (f.phase === 'emerge') { if (f.phaseT > 1.9) { f.phase = 'fight'; f.phaseT = 0; f.nextAtk = 1.6; } drawRing(); return; }
 
-  if (f.phase === 'emerge') {
-    // climbs out of the hole, then steps back to fight
-    const k = Math.min(1, f.phaseT / 1.4);
-    monster.position.y = -2.2 + (1 - Math.pow(1 - k, 3)) * 2.2;
-    monster.position.z = 0.95 + Math.max(0, f.phaseT - 1.0) * 1.6;
-    if (f.phaseT > 1.6) { monster.position.set(0, 0, 1.9); f.phase = 'fight'; f.phaseT = 0; f.nextAtk = 1.5; }
-    return;
-  }
-  if (f.phase === 'dead') {
-    const k = Math.min(1, f.phaseT / 0.9);
-    monster.scale.setScalar(u.baseScale * (1 - k));
-    monster.rotation.z = k * 0.8;
-    if (k >= 1) { avatarRoot.remove(monster); monster = null; revealMaterial(); }
-    return;
-  }
-  if (f.phase === 'down' || f.over) return;
-
-  // idle sway
-  monster.position.y = Math.sin(now / 300) * 0.03;
-  u.torso.rotation.y = Math.sin(now / 700) * 0.08;
-
-  // attack ring (paused while the monster winds up)
   if (f.phase === 'fight') {
-    if (f.ringCool > 0) f.ringCool -= dt;
-    else { f.ring += dt / f.ringTime; if (f.ring > 1.12) { f.ring = 0; f.ringCool = 0.15; } }
-    u.armR.rotation.x = Math.sin(now / 400) * 0.15; u.armL.rotation.x = -Math.sin(now / 400) * 0.15;
-    f.nextAtk -= dt;
+    if (f.ringCool > 0) f.ringCool -= sdt;
+    else { f.ring += sdt / f.ringTime; if (f.ring > 1.12) { f.ring = 0; f.ringCool = 0.15; } }
+    f.nextAtk -= sdt;
     if (f.nextAtk <= 0) {
       f.phase = 'windup'; f.phaseT = 0; f.side = Math.random() < 0.5 ? -1 : 1; f.dodged = false;
       $('dodge').style.display = 'flex';
@@ -927,39 +885,23 @@ function updateFight(dt, now) {
     }
   } else if (f.phase === 'windup') {
     const k = f.phaseT / f.windup;
-    const arm = f.side > 0 ? u.armR : u.armL;
-    arm.rotation.x = -k * 2.4;                  // raise the arm
-    monster.rotation.y = Math.PI + f.side * k * 0.5;
-    // dodge: tilt the phone the way the arrow points
     const want = -f.side;
     const tiltNow = now < keyTiltUntil ? keyTilt * 30 : tilt;
-    if (k > 0.15 && tiltNow * want > 15) f.dodged = true;
+    if (k > 0.15 && tiltNow * want > 15 && !f.dodged) { f.dodged = true; arena.dodge(want); }
     if (k >= 1) {
       f.phase = 'strike'; f.phaseT = 0;
       $('dodge').style.display = 'none';
-      if (f.dodged) {
-        toast('Dodged!', 900); beep(900, 0.08, 0.12, 'triangle');
-        avatar.position.x = (CHARACTER_FACES_BACK ? 1 : -1) * want * 0.5;
-      } else {
-        f.pHp = Math.max(0, f.pHp - f.dmg);
-        hurtFlash(); beep(90, 0.3, 0.3, 'sawtooth'); vib(250);
-      }
-      updateFightUI();
-      if (f.pHp <= 0) playerDown();
+      setTimeout(() => {
+        if (!fight || fight !== f) return;
+        if (f.dodged) { toast('Dodged!', 900); beep(900, 0.08, 0.12, 'triangle'); }
+        else { f.pHp = Math.max(0, f.pHp - f.dmg); arena.hurt(f.dmg); hurtFlash(); beep(90, 0.3, 0.3, 'sawtooth'); vib(250); }
+        updateFightUI();
+        if (f.pHp <= 0) playerDown();
+      }, 260);
     }
   } else if (f.phase === 'strike') {
-    const k = Math.min(1, f.phaseT / 0.3);
-    const arm = f.side > 0 ? u.armR : u.armL;
-    arm.rotation.x = -2.4 + k * 3.2;
-    monster.rotation.y = Math.PI + f.side * (0.5 - k * 1.0);
-    if (k >= 1) {
-      f.phase = 'fight'; f.phaseT = 0; f.nextAtk = f.gap * (0.7 + Math.random() * 0.6);
-      monster.rotation.y = Math.PI; arm.rotation.x = 0;
-    }
+    if (f.phaseT > 0.35) { f.phase = 'fight'; f.phaseT = 0; f.nextAtk = f.gap * (0.7 + Math.random() * 0.6); }
   }
-  avatar.position.x *= Math.pow(0.02, dt);       // slide back after a dodge
-  // hit flash fades
-  if (u.flash > 0) { u.flash -= dt; u.body.emissiveIntensity = 1 + u.flash * 12; if (u.flash <= 0) u.body.emissiveIntensity = 1; }
   drawRing();
 }
 
@@ -971,15 +913,13 @@ function fightTap(e) {
     const perfect = r > 0.9;
     const dmg = perfect ? 34 : 20;
     fight.mHp = Math.max(0, fight.mHp - dmg);
-    digAnimating = true; digTossed = true; digPhase = 0.5;   // swing the shovel
-    monster.userData.flash = 0.12;
-    if (!monster.userData.body.emissive || monster.userData.body.emissive.getHex() === 0) monster.userData.body.emissive = new THREE.Color(0x331100);
-    monster.position.z += 0.15;
+    arena.attack(perfect, dmg);
     beep(perfect ? 1300 : 900, 0.07, 0.2, 'square');
     showRingText(perfect ? 'PERFECT!' : 'HIT');
     updateFightUI();
     if (fight.mHp <= 0) monsterDown();
   } else {
+    arena.miss();
     beep(250, 0.08, 0.12, 'square');
     showRingText('MISS');
   }
@@ -989,6 +929,7 @@ function showRingText(t) {
   const el = $('ringTxt'); el.textContent = t; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
 }
 function drawRing() {
+  if (!fight) return;
   const r = Math.min(1.12, fight.ring);
   const c = $('ringFill');
   c.setAttribute('r', (r * 80).toFixed(1));
@@ -1007,22 +948,18 @@ function hurtFlash() { const v = $('hurt'); v.classList.remove('on'); void v.off
 function monsterDown() {
   fight.phase = 'dead'; fight.phaseT = 0;
   $('dodge').style.display = 'none';
-  [392, 523, 659, 784].forEach((f, i) => setTimeout(() => beep(f, 0.18, 0.15, 'triangle'), i * 100));
-  // shards fly off in the material colour
-  for (let i = 0; i < 30; i++) {
-    const m = new THREE.Mesh(dirtGeo, new THREE.MeshStandardMaterial({ color: fight.mat.color, roughness: 0.4, metalness: 0.5, flatShading: true }));
-    m.position.set((Math.random() - 0.5) * 0.6, 0.6 + Math.random() * 1.2, 1.9);
-    m.scale.setScalar(1 + Math.random() * 1.5);
-    m.userData.v = new THREE.Vector3((Math.random() - 0.5) * 3, 1 + Math.random() * 3, (Math.random() - 0.5) * 2);
-    m.userData.life = 1.4;
-    avatarRoot.add(m); dirtParticles.push(m);
-  }
+  arena.die();
+  [392, 523, 659, 784, 1046].forEach((f, i) => setTimeout(() => beep(f, 0.2, 0.16, 'triangle'), 300 + i * 110));
+  setTimeout(async () => {
+    $('fight').style.display = 'none';
+    await arena.exit();
+    revealMaterial();
+  }, 2300);
 }
 function playerDown() {
   fight.tries--;
   fight.phase = 'down';
   $('dodge').style.display = 'none';
-  const end = $('fEnd');
   if (fight.tries > 0) {
     $('fEndTitle').textContent = 'You got knocked down';
     $('fEndText').textContent = `${fight.tries} ${fight.tries === 1 ? 'try' : 'tries'} left before the ${fight.name} escapes with the material.`;
@@ -1032,7 +969,7 @@ function playerDown() {
     $('fEndText').textContent = `The ${fight.name} dug back down with the ${fight.mat.name}.`;
     $('fRetry').style.display = 'none';
   }
-  end.style.display = 'flex';
+  $('fEnd').style.display = 'flex';
 }
 $('fRetry').addEventListener('click', e => {
   e.stopPropagation();
@@ -1040,11 +977,11 @@ $('fRetry').addEventListener('click', e => {
   $('fEnd').style.display = 'none'; updateFightUI();
 });
 $('fGiveUp').addEventListener('click', e => { e.stopPropagation(); endFightLost(); });
-function endFightLost() {
+async function endFightLost() {
   $('fEnd').style.display = 'none';
   $('fight').style.display = 'none';
-  if (monster) { avatarRoot.remove(monster); monster = null; }
   fight = null;
+  await arena.exit();
   if (activeItem) items = items.filter(it => it !== activeItem);
   toast('The material is gone...', 2200);
   backToSearch();
