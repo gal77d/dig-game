@@ -57,17 +57,49 @@ button{font:inherit;border:none;cursor:pointer}
 .switch.on{background:#e9c46a}
 .switch.on::after{transform:translateX(20px)}
 .small{padding:8px 14px;color:#f4f1ea;font-weight:600;font-size:14px;border-radius:12px;background:rgba(255,255,255,.1)}
-#collection{margin-top:14px}
-#collection h3{font-size:12px;color:#cfc9bb;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px}
-.item{display:flex;justify-content:space-between;align-items:center;font-size:14px;padding:6px 0}
-.tag{font-size:10px;font-weight:800;padding:2px 7px;border-radius:6px;color:#1d1a12;margin-right:8px;text-transform:uppercase}
-.empty{font-size:14px;color:#a8a395}
 
-/* Dig */
-#digBtn{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 30px);transform:translateX(-50%);z-index:12;display:none;width:150px;height:150px;border-radius:50%;background:#e9c46a;color:#1d1a12;font-size:22px;font-weight:800;letter-spacing:.05em;box-shadow:0 10px 30px rgba(0,0,0,.45)}
-#digBtn:active{transform:translateX(-50%) scale(.95)}
-#digProg{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 195px);transform:translateX(-50%);z-index:12;display:none;width:220px;height:10px;border-radius:5px;background:rgba(0,0,0,.4);overflow:hidden}
-#digFill{height:100%;width:0;background:#e9c46a;transition:width .2s}
+/* Coin icon */
+.coin{display:inline-block;width:.85em;height:.85em;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffe9a3,#e0a82e 55%,#a8761a);margin-right:5px;vertical-align:-.08em;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+#countInfo{cursor:pointer;font-variant-numeric:tabular-nums}
+
+/* Dig minigame */
+#mini{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);z-index:12;display:none;flex-direction:column;gap:12px;padding:18px 18px 22px;touch-action:none}
+#miniHead{display:flex;justify-content:space-between;align-items:baseline}
+#miniTitle{font-size:20px;font-weight:800}
+#miniTier{font-size:13px;color:#cfc9bb;font-weight:600}
+#miniSub{font-size:13px;color:#cfc9bb;margin-top:-6px}
+#miniBar{position:relative;height:46px;border-radius:12px;background:linear-gradient(#3a2a1b,#2a1e13);overflow:hidden;box-shadow:inset 0 2px 8px rgba(0,0,0,.5)}
+#miniZone{position:absolute;top:0;bottom:0;left:40%;width:20%;background:rgba(106,190,90,.55);border-left:2px solid #8fe07a;border-right:2px solid #8fe07a;transition:background .1s}
+#miniZone.hit{background:rgba(120,230,100,.8)}
+#miniMark{position:absolute;top:-4px;bottom:-4px;width:4px;margin-left:-2px;left:50%;background:#fff;border-radius:2px;box-shadow:0 0 10px rgba(255,255,255,.8)}
+#miniProg{height:10px;border-radius:5px;background:rgba(255,255,255,.1);overflow:hidden}
+#miniFill{height:100%;width:30%;background:linear-gradient(90deg,#e9c46a,#f4a261);transition:width .08s linear}
+
+/* Find card extras */
+#fMuts{display:flex;flex-wrap:wrap;gap:6px}
+.mchip{font-size:12px;font-weight:800;color:#1d1a12;padding:3px 9px;border-radius:8px}
+#fValue{font-size:22px;font-weight:800;margin-top:4px}
+
+/* Collection */
+#col{position:fixed;inset:0;z-index:46;display:none;flex-direction:column;background:#14130f;padding-top:env(safe-area-inset-top)}
+#colHead{padding:14px 16px 8px;display:flex;justify-content:space-between;align-items:center}
+#colHead h2{font-size:24px;font-weight:800}
+#closeCol{background:rgba(255,255,255,.1);color:#f4f1ea;border-radius:12px;padding:9px 14px;font-weight:700}
+#colStats{padding:0 16px 10px;font-size:14px;color:#cfc9bb}
+#colStats b{color:#f4f1ea}
+#colTabs{display:flex;gap:6px;overflow-x:auto;padding:0 16px 12px;scrollbar-width:none}
+#colTabs::-webkit-scrollbar{display:none}
+.tab{flex:none;padding:7px 12px;border-radius:10px;background:rgba(255,255,255,.07);color:#cfc9bb;font-size:13px;font-weight:700;border:1px solid transparent}
+.tab.on{color:#f4f1ea;border-color:var(--c,#e9c46a);background:rgba(255,255,255,.12)}
+#colGrid{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:0 16px calc(env(safe-area-inset-bottom) + 20px);align-content:start}
+.card{position:relative;background:#1f1d17;border-radius:14px;padding:8px 8px 10px;border-top:3px solid var(--c);display:flex;flex-direction:column;align-items:center;gap:4px}
+.card img{width:100%;aspect-ratio:1;object-fit:contain}
+.card.locked img{opacity:.55}
+.cname{font-size:12px;font-weight:700;text-align:center;line-height:1.25}
+.card.locked .cname{color:#6f6a5e}
+.cmeta{font-size:11px;color:#a8a395;font-variant-numeric:tabular-nums}
+.cmuts{position:absolute;top:8px;right:8px;display:flex;gap:3px}
+.cmuts i{width:8px;height:8px;border-radius:50%;display:block}
 
 /* Dev joystick (only with ?test) */
 #joy{position:fixed;right:22px;bottom:calc(env(safe-area-inset-bottom) + 150px);z-index:11;width:120px;height:120px;border-radius:50%;display:none;touch-action:none}
@@ -92,7 +124,7 @@ button{font:inherit;border:none;cursor:pointer}
 
 <div id="hud">
   <div class="glass" id="zoneInfo">Finding your location...</div>
-  <div class="glass" id="countInfo">0 finds</div>
+  <div class="glass" id="countInfo"><span class="coin"></span>0</div>
   <button class="glass" id="menuBtn" aria-label="Settings">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
   </button>
@@ -122,13 +154,17 @@ button{font:inherit;border:none;cursor:pointer}
     <div class="row"><span>Sound</span><div class="switch on" id="swSound"></div></div>
     <div class="row"><span>Rebury everything around me</span><button class="small" id="respawnBtn">Reshuffle</button></div>
     <div class="row"><span>Version</span><span id="ver" style="color:#a8a395"></span></div>
-    <div id="collection"></div>
-    <button class="btn primary" id="closeMenu">Close</button>
+    <button class="btn primary" id="openCol" style="margin-top:16px">Open collection</button>
+    <button class="btn" id="closeMenu" style="background:rgba(255,255,255,.08);color:#f4f1ea">Close</button>
   </div>
 </div>
 
-<div id="digProg"><div id="digFill"></div></div>
-<button id="digBtn">DIG</button>
+<div id="mini" class="glass">
+  <div id="miniHead"><div id="miniTitle">Dig it out!</div><div id="miniTier"></div></div>
+  <div id="miniSub">Drag to keep the white line on the green.</div>
+  <div id="miniBar"><div id="miniZone"></div><div id="miniMark"></div></div>
+  <div id="miniProg"><div id="miniFill"></div></div>
+</div>
 
 <div id="joy" class="glass"><div id="knob"></div></div>
 
@@ -136,8 +172,17 @@ button{font:inherit;border:none;cursor:pointer}
   <div id="fRar"></div>
   <div id="fName"></div>
   <div id="fPeriod"></div>
+  <div id="fMuts"></div>
   <div id="fDesc"></div>
+  <div id="fValue"></div>
   <button class="btn primary" id="nextBtn">Keep searching</button>
+</div>
+
+<div id="col">
+  <div id="colHead"><h2>Collection</h2><button id="closeCol">Done</button></div>
+  <div id="colStats"></div>
+  <div id="colTabs"></div>
+  <div id="colGrid"></div>
 </div>
 
 <div id="toast" class="glass"></div>
@@ -146,7 +191,7 @@ button{font:inherit;border:none;cursor:pointer}
 <script>
 // Always pick up the newest version: check for an updated service worker
 // on every launch and reload once when it takes over.
-window.APP_VERSION = '5';
+window.APP_VERSION = '6';
 document.getElementById('ver').textContent = window.APP_VERSION;
 if ('serviceWorker' in navigator) {
   let reloaded = false;
@@ -154,6 +199,6 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 }
 </script>
-<script type="module" src="js/game.js?v=5"></script>
+<script type="module" src="js/game.js?v=6"></script>
 </body>
 </html>
