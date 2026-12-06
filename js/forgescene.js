@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { makeRockTextures, displace, glowSprite, fbm } from './proc.js?v=18';
+import { makeRockTextures, displace, glowSprite, fbm } from './proc.js?v=19';
 
 // =====================================================================
 // A 3D smithy behind the forging minigames:
@@ -163,6 +163,62 @@ export class ForgeScene {
     if (!this.running) { this.running = true; this.last = performance.now(); requestAnimationFrame(t => this.loop(t)); }
   }
   stop() { this.running = false; }
+
+  // ---------- melting a find: it drops into the crucible, glows, melts, and the material rises out ----------
+  meltFind(findModel, matModel, onDone) {
+    this.resize();
+    this.chunks.clear();
+    this.melt = 0; this.fill = 0; this.heat = 0.35;
+    this.crucible.position.copy(this.cruHome); this.crucible.rotation.set(0, 0, 0);
+    this.result && this.scene.remove(this.result); this.result = null;
+    this.hotIngot.visible = false; this.moldFill.visible = false;
+    this.stage = 'melt';
+    this.camPos.set(-1.25, 3.0, 1.55); this.camLook.set(-1.6, 1.05, 0);
+    // glowing versions of every material on the find
+    const mats = [];
+    findModel.traverse(o => { if (o.isMesh) { o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone(); (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => mats.push(m)); } });
+    mats.forEach(m => { m.emissive = new THREE.Color(0xff5a10); m.emissiveIntensity = 0; });
+    findModel.scale.multiplyScalar(0.55);
+    findModel.position.set(-1.6, 2.4, 0);
+    this.scene.add(findModel);
+    matModel.scale.multiplyScalar(0.95);
+    this.meltJob = { find: findModel, mats, mat: matModel, t: 0, onDone, risen: false, fell: false };
+    if (!this.running) { this.running = true; this.last = performance.now(); requestAnimationFrame(t => this.loop(t)); }
+  }
+  updateMelt(dt) {
+    const j = this.meltJob; if (!j) return;
+    j.t += dt; const t = j.t;
+    const topY = this.cruHome.y + 0.35;
+    if (t < 0.9) {                                       // drop into the crucible
+      const k = Math.min(1, t / 0.9);
+      j.find.position.y = 2.4 - (2.4 - topY) * k * k;
+      j.find.rotation.x += dt * 4; j.find.rotation.z += dt * 2;
+    } else {
+      if (!j.fell) { j.fell = true; this.shake = 0.2; this.burst(new THREE.Vector3(-1.6, topY + 0.1, 0), 0xffa040, 25, 2); }
+      const k = Math.min(1, (t - 0.9) / 2.6);              // heat up and melt down
+      this.heat = 0.35 + k * 0.65;
+      j.mats.forEach(m => { m.emissiveIntensity = k * 3; });
+      j.find.position.y = topY - k * 0.2;
+      j.find.scale.setScalar(Math.max(0.001, j.find.scale.x * (1 - dt * k * 0.9)));
+      j.find.rotation.y += dt * 0.6;
+      this.melt = k;
+      if (Math.random() < dt * 20 * k) this.burst(new THREE.Vector3(-1.6 + (Math.random() - 0.5) * 0.3, topY + 0.15, (Math.random() - 0.5) * 0.3), 0xffb040, 2, 1.2);
+    }
+    if (t > 3.6 && !j.risen) {                           // the new material rises out of the melt
+      j.risen = true; this.scene.remove(j.find);
+      j.mat.position.set(-1.6, topY, 0); this.scene.add(j.mat);
+      this.burst(new THREE.Vector3(-1.6, topY + 0.3, 0), 0xffe08a, 50, 3); this.shake = 0.35;
+      this.camLook.set(-1.6, 1.45, 0); this.camPos.set(-1.1, 2.5, 2.0);
+    }
+    if (j.risen) {
+      const k = Math.min(1, (t - 3.6) / 1.2);
+      j.mat.position.y = topY + (1 - Math.pow(1 - k, 3)) * 0.75;
+      j.mat.rotation.y += dt * 1.2;
+      this.heat = Math.max(0.3, this.heat - dt * 0.3);
+      if (k >= 1 && j.onDone) { const cb = j.onDone; j.onDone = null; cb(); }
+    }
+  }
+  clearMelt() { if (this.meltJob) { this.scene.remove(this.meltJob.find); this.scene.remove(this.meltJob.mat); this.meltJob = null; } }
   setStage(st) {
     this.stage = st;
     if (st === 'smelt') { this.camPos.set(-0.7, 2.3, 2.6); this.camLook.set(-1.6, 1.0, 0); }
@@ -267,6 +323,7 @@ export class ForgeScene {
       this.anvilLight.intensity = Math.max(2 * this.hotIngot.material.emissiveIntensity, this.anvilLight.intensity - dt * 30);
       this.hotIngot.material.emissiveIntensity = Math.max(0.5, this.hotIngot.material.emissiveIntensity - dt * 0.08);
     }
+    this.updateMelt(dt);
     if (this.result) { this.result.rotation.y += dt * 0.9; this.result.position.y = 1.5 + Math.sin(t * 2) * 0.04; }
 
     // embers and sparks

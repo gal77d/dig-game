@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=18';
-import { lazyThumb } from './matmodels.js?v=18';
-import { ForgeScene } from './forgescene.js?v=18';
+import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=19';
+import { lazyThumb } from './matmodels.js?v=19';
+import { ForgeScene } from './forgescene.js?v=19';
+import { makeFindMesh } from './items.js?v=19';
+import { buildMaterialModel } from './matmodels.js?v=19';
 
 // =====================================================================
 // Forge: put 3–4 materials in the crucible, play smelt → pour → hammer,
@@ -291,9 +293,7 @@ function renderMeltTab(body) {
       col.splice(idxs[idxs.length - 1], 1);
       ctx.setCollection(col);
       ctx.addMaterial(res.mat, res.qty);
-      ctx.toast(`Melted into ${res.qty}× ${res.mat.name}`);
-      ctx.beep(300, 0.3, 0.15, 'sawtooth');
-      renderForge();
+      playMelt(c, f, res);
     };
     r.append(img, g, b); body.append(r);
   });
@@ -314,6 +314,29 @@ function renderGearTab(body) {
   });
 }
 
+// ---------- melt animation ----------
+function playMelt(c, f, res) {
+  $('fg').style.display = 'flex';
+  $('fgResult').style.display = 'none';
+  ['fgStep', 'fgTitle', 'fgHelp', 'fgStage', 'fgScore'].forEach(i => $(i).style.display = '');
+  stage('Melting', f.name, 'Into the crucible it goes…');
+  if (!scene3d) scene3d = new ForgeScene($('fg'));
+  const find = makeFindMesh(c.id, c.muts || [], 0.6);
+  const mat = buildMaterialModel(res.mat);
+  ctx.beep(200, 0.6, 0.12, 'sawtooth');
+  setTimeout(() => ctx.beep(140, 1.2, 0.1, 'sawtooth'), 1200);
+  scene3d.meltFind(find, mat, () => {
+    [523, 659, 784].forEach((fq, i) => setTimeout(() => ctx.beep(fq, 0.2, 0.14, 'triangle'), i * 110));
+    $('fgTitle').textContent = res.mat.name;
+    $('fgHelp').textContent = `You got ${res.qty}× ${res.mat.name}`;
+    const r = $('fgResult'); r.innerHTML = ''; r.style.display = 'flex';
+    const q = el('div', 'q', MAT_TIERS[res.mat.tier].label); q.style.background = MAT_TIERS[res.mat.tier].color;
+    const done = el('button', 'bigBtn', 'Done');
+    done.onclick = () => { scene3d.clearMelt(); $('fg').style.display = 'none'; scene3d.stop(); renderForge(); };
+    r.append(q, el('div', 'nm', `${res.qty}× ${res.mat.name}`), el('div', 'hintTxt', `${f.name} melted down. The material is in your bag.`), done);
+  });
+}
+
 // =====================================================================
 // Forging: smelt → pour → hammer
 // =====================================================================
@@ -327,6 +350,7 @@ async function startForging() {
   $('fg').style.display = 'flex';
   $('fgResult').style.display = 'none';
   if (!scene3d) scene3d = new ForgeScene($('fg'));
+  scene3d.clearMelt();
   scene3d.start(used.map(c => MATERIALS[c.idx].color));
   ['fgStep', 'fgTitle', 'fgHelp', 'fgStage', 'fgScore'].forEach(i => $(i).style.display = '');
   const maxTier = Math.max(...used.map(c => MATERIALS[c.idx].tier));
