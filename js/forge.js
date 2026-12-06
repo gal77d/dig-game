@@ -20,8 +20,8 @@ let scene3d = null;   // { save, persist, getCollection, setCollection, beep, to
 export const DETECTOR_CLASSES = [
   { id: 'Pocket',            center: 4,  range: 22,  zone: 0.00, luck: 0.00, color: '#a8a395' },
   { id: 'Field',             center: 9,  range: 26,  zone: 0.03, luck: 0.03, color: '#9cc97a' },
-  { id: 'Pro',               center: 15, range: 31,  zone: 0.06, luck: 0.06, color: '#5fc4b0' },
-  { id: 'Deepseeker',        center: 22, range: 37,  zone: 0.10, luck: 0.10, color: '#7fb3e6' },
+  { id: 'Pro',               center: 15, range: 31,  zone: 0.06, luck: 0.06, color: '#5fc4b0', plateau: true },
+  { id: 'Deepseeker',        center: 22, range: 37,  zone: 0.10, luck: 0.10, color: '#7fb3e6', minUnits: 16, rarity: 0.12, plateau: true },
   { id: 'Excavator',         center: 18, range: 44,  zone: 0.14, luck: 0.15, color: '#7fb3e6', minPower: 2.2, minTier: 2, minUnits: 14, rarity: 0.5 },
   { id: 'Relic Hunter',      center: 20, range: 52,  zone: 0.18, luck: 0.22, color: '#b57cff', minPower: 2.8, minTier: 3, minUnits: 16, rarity: 0.35 },
   { id: 'Archaeon',          center: 22, range: 60,  zone: 0.22, luck: 0.30, color: '#b57cff', minPower: 3.4, minTier: 4, minUnits: 18, rarity: 0.25 },
@@ -207,8 +207,9 @@ function preview() {
   const units = crucible.reduce((s, c) => s + c.qty, 0);
   const avg = units ? crucible.reduce((s, c) => s + MATERIALS[c.idx].mult * c.qty, 0) / units : 0;
   const maxTier = crucible.length ? Math.max(...crucible.map(c => MATERIALS[c.idx].tier)) : -1;
-  const unlocked = DETECTOR_CLASSES.map(k => !k.minPower || (avg >= k.minPower && maxTier >= k.minTier && units >= k.minUnits));
-  const w = DETECTOR_CLASSES.map((k, i) => !units || !unlocked[i] ? 0 : (k.rarity || 1) * Math.exp(-Math.pow((units - k.center) / (k.minPower ? 7 : 4.5), 2)));
+  const unlocked = DETECTOR_CLASSES.map(k => (!k.minPower || avg >= k.minPower) && (k.minTier == null || maxTier >= k.minTier) && (!k.minUnits || units >= k.minUnits));
+  // Pro stays the usual result for big batches; the classes above it are the lucky rolls
+  const w = DETECTOR_CLASSES.map((k, i) => !units || !unlocked[i] ? 0 : (k.rarity || 1) * (k.plateau && units > k.center ? 1 : Math.exp(-Math.pow((units - k.center) / (k.minPower ? 7 : 4.5), 2))));
   const tw = w.reduce((a, b) => a + b, 0) || 1;
   const chances = w.map(x => units ? x / tw : 0);
   const traits = {};
@@ -255,8 +256,8 @@ function renderDetectorTab(body) {
       info.append(el('div', 'cbar', `<span style="color:${k.color}">${k.id}</span><i><em style="width:${pc.toFixed(1)}%"></em></i><b>${txt}</b>`));
     } else {
       const need = [];
-      if (p.avg < k.minPower) need.push(`power ×${k.minPower}`);
-      if (p.maxTier < k.minTier) need.push(`a ${MAT_TIERS[k.minTier].label} material`);
+      if (k.minPower && p.avg < k.minPower) need.push(`power ×${k.minPower}`);
+      if (k.minTier != null && p.maxTier < k.minTier) need.push(`a ${MAT_TIERS[k.minTier].label} material`);
       if (p.units < k.minUnits) need.push(`${k.minUnits}+ units`);
       info.append(el('div', 'cbar locked', `<span>🔒 ${k.id}</span><em class="need">Needs ${need.join(', ')}</em>`));
     }
