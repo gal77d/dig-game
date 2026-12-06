@@ -1,0 +1,17 @@
+{
+  "name": "דיג",
+  "short_name": "דיג",
+  "start_url": "./fishing.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b2033",
+  "theme_color": "#0b2033",
+  "lang": "he",
+  "dir": "rtl",
+  "icons": [
+    { "src": "icons/fish-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/fish-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/fish-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
