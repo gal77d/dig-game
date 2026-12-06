@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>בדיקת חפירה</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,sans-serif;background:#1b140e;color:#f3e6d3;min-height:100vh;overflow-x:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:#1b140e;z-index:10;padding:24px;text-align:center}
+#start h1{font-size:34px}
+#start p{opacity:.85;line-height:1.6;max-width:340px}
+button{font:inherit;font-size:20px;padding:16px 34px;border:none;border-radius:14px;background:#d98b2b;color:#1b140e;font-weight:800}
+#err{color:#ff7a6b;font-size:15px}
+#app{padding:14px;display:flex;flex-direction:column;gap:14px;max-width:520px;margin:0 auto}
+#hole{position:relative;height:210px;border-radius:18px;background:linear-gradient(#6b8f3a 0 20%,#5a3b22 20%);overflow:hidden}
+#holeShape{position:absolute;left:50%;top:20%;transform:translateX(-50%);width:55%;height:0;background:#24160b;border-radius:0 0 50% 50%;transition:height .25s}
+#count{position:absolute;top:6px;right:14px;font-size:52px;font-weight:900;text-shadow:0 2px 6px #000}
+#countLabel{position:absolute;top:66px;right:16px;font-size:13px;opacity:.85}
+#phase{text-align:center;font-size:21px;font-weight:800;padding:12px;border-radius:12px;background:#2c2118;transition:background .15s}
+#phase.stab{background:#8a5a14}
+#phase.dig{background:#3f7a2a}
+.prog{height:16px;background:#2c2118;border-radius:8px;overflow:hidden}
+#progFill{height:100%;width:0;background:linear-gradient(90deg,#d98b2b,#ffd166);transition:width .25s}
+.bars{display:flex;flex-direction:column;gap:8px}
+.bar{display:flex;align-items:center;gap:8px;font-size:14px}
+.bar>span{width:78px}
+.bar>b{width:44px;text-align:left;font-variant-numeric:tabular-nums}
+.track{flex:1;height:14px;background:#2c2118;border-radius:7px;overflow:hidden;position:relative}
+.fill{height:100%;width:0}
+.mark{position:absolute;top:0;bottom:0;width:2px;background:#fff}
+canvas{width:100%;height:130px;background:#120d08;border-radius:12px;display:block}
+.legend{display:flex;gap:14px;font-size:13px;justify-content:center}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-left:4px}
+.set{background:#2c2118;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.set label{font-size:14px;display:flex;justify-content:space-between}
+input[type=range]{width:100%}
+#peaks{font-size:13px;opacity:.8;text-align:center}
+#treasure{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:rgba(0,0,0,.85);z-index:20;text-align:center}
+#treasure .big{font-size:96px;animation:pop .5s}
+#treasure .t{font-size:26px;font-weight:800}
+@keyframes pop{0%{transform:scale(0) rotate(-30deg)}70%{transform:scale(1.2)}100%{transform:scale(1)}}
+#learn{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:#1b140e;z-index:15;text-align:center;padding:24px}
+#learn .big{font-size:110px;font-weight:900}
+#learn .t{font-size:24px;font-weight:800}
+#learnSub{font-size:20px;opacity:.9}
+#learnBtn{background:#4fa3e0}
+.dirt{position:absolute;border-radius:50%;background:#7a5230;pointer-events:none}
+</style>
+</head>
+<body>
+
+<div id="start">
+  <h1>⛏️ בדיקת חפירה</h1>
+  <p>החזק את הטלפון בשתי ידיים כמו ידית של את חפירה.<br>דחוף חזק למטה לתוך האדמה, ואז זרוק את האדמה הצידה.</p>
+  <button id="startBtn">התחל</button>
+  <div id="err"></div>
+</div>
+
+<div id="app">
+  <div id="hole">
+    <div id="holeShape"></div>
+    <div id="count">0</div>
+    <div id="countLabel">חפירות</div>
+  </div>
+
+  <div id="phase">מוכן: דחוף את החפירה לאדמה</div>
+
+  <div class="prog"><div id="progFill"></div></div>
+
+  <div class="bars">
+    <div class="bar"><span>תנועה ↕</span><div class="track"><div class="fill" id="fV" style="background:#d98b2b"></div><div class="mark" id="mV"></div></div><b id="nV">0</b></div>
+    <div class="bar"><span>תנופה ↔</span><div class="track"><div class="fill" id="fH" style="background:#4fa3e0"></div><div class="mark" id="mH"></div></div><b id="nH">0</b></div>
+    <div class="bar"><span>סיבוב ⟳</span><div class="track"><div class="fill" id="fR" style="background:#6cc46c"></div><div class="mark" id="mR"></div></div><b id="nR">0</b></div>
+  </div>
+
+  <canvas id="graph"></canvas>
+  <div class="legend"><span><i style="background:#d98b2b"></i>תנועה</span><span><i style="background:#4fa3e0"></i>תנופה</span><span><i style="background:#6cc46c"></i>סיבוב</span></div>
+
+  <div class="set">
+    <label><span>סף דחיפה (m/s²)</span><span id="lStab"></span></label>
+    <input type="range" id="sStab" min="3" max="20" step="0.5">
+    <label><span>סף זריקה (סיבוב °/s)</span><span id="lToss"></span></label>
+    <input type="range" id="sToss" min="60" max="400" step="10">
+    <label><span>חפירות עד אוצר</span><span id="lGoal"></span></label>
+    <input type="range" id="sGoal" min="3" max="20" step="1">
+  </div>
+
+  <button id="learnBtn">🎯 למד את התנועה שלי</button>
+
+  <div id="peaks">שיא אחרון: תנועה 0 | תנופה 0 | סיבוב 0</div>
+</div>
+
+<div id="learn">
+  <div id="learnTitle" class="t">חפירה 1 מתוך 3</div>
+  <div id="learnBig" class="big">3</div>
+  <div id="learnSub">תתכונן...</div>
+</div>
+
+<div id="treasure">
+  <div class="big" id="tIcon">💎</div>
+  <div class="t" id="tName">מצאת יהלום!</div>
+  <button id="tBtn">המשך לחפור</button>
+</div>
+
+<script>
+// ===== הגדרות =====
+const settings = { stab: 6, toss: 140, goal: 8 };
+try {
+  const saved = JSON.parse(localStorage.getItem('digSettings2') || 'null');
+  if (saved) Object.assign(settings, saved);
+} catch (e) {}
+
+function saveSettings() {
+  try { localStorage.setItem('digSettings2', JSON.stringify(settings)); } catch (e) {}
+}
+
+const MAX_V = 25, MAX_H = 25, MAX_R = 500;
+const STAB_TO_TOSS_MIN = 150;   // מילישניות מינימום בין דחיפה לזריקה
+const STAB_TO_TOSS_MAX = 2000;  // אם לא זרקת תוך הזמן הזה, מתחילים מחדש
+const COOLDOWN = 450;
+
+// ===== מצב =====
+let state = 'idle';
+let stabTime = 0;
+let cooldownUntil = 0;
+let digs = 0;
+let progress = 0;
+let grav = null;
+let peak = { v: 0, h: 0, r: 0 };
+let audioCtx = null;
+const history = [];
+const HIST_LEN = 180;
+
+const $ = id => document.getElementById(id);
+
+// ===== התחלה ובקשת הרשאה =====
+$('startBtn').addEventListener('click', async () => {
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  } catch (e) {}
+
+  if (typeof DeviceMotionEvent === 'undefined') {
+    $('err').textContent = 'הדפדפן הזה לא תומך בחיישני תנועה.';
+    return;
+  }
+  if (typeof DeviceMotionEvent.requestPermission === 'function') {
+    try {
+      const res = await DeviceMotionEvent.requestPermission();
+      if (res !== 'granted') {
+        $('err').textContent = 'צריך לאשר גישה לחיישני התנועה. רענן ונסה שוב.';
+        return;
+      }
+    } catch (e) {
+      $('err').textContent = 'שגיאה בבקשת הרשאה: ' + e.message;
+      return;
+    }
+  }
+  if (!window.isSecureContext) {
+    $('err').textContent = 'חיישני תנועה עובדים רק בכתובת https.';
+  }
+
+  window.addEventListener('devicemotion', onMotion);
+  $('start').style.display = 'none';
+
+  try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (e) {}
+
+  setTimeout(() => {
+    if (!grav) $('phase').textContent = 'לא מתקבלים נתונים מהחיישנים';
+  }, 2000);
+});
+
+// ===== קריאת חיישנים =====
+function onMotion(e) {
+  const aig = e.accelerationIncludingGravity;
+  if (!aig || aig.x == null) return;
+
+  const acc = e.acceleration;
+  let lin, g;
+
+  if (acc && acc.x != null) {
+    // הטלפון נותן תאוצה בלי כבידה: הכבידה = ההפרש
+    lin = { x: acc.x, y: acc.y, z: acc.z };
+    g = { x: aig.x - acc.x, y: aig.y - acc.y, z: aig.z - acc.z };
+    if (!grav) grav = { ...g };
+    grav.x += (g.x - grav.x) * 0.3;
+    grav.y += (g.y - grav.y) * 0.3;
+    grav.z += (g.z - grav.z) * 0.3;
+  } else {
+    // גיבוי: מסננים את הכבידה בעצמנו
+    if (!grav) grav = { x: aig.x, y: aig.y, z: aig.z };
+    grav.x += (aig.x - grav.x) * 0.08;
+    grav.y += (aig.y - grav.y) * 0.08;
+    grav.z += (aig.z - grav.z) * 0.08;
+    lin = { x: aig.x - grav.x, y: aig.y - grav.y, z: aig.z - grav.z };
+  }
+
+  const gLen = Math.hypot(grav.x, grav.y, grav.z) || 1;
+  const vert = Math.abs((lin.x * grav.x + lin.y * grav.y + lin.z * grav.z) / gLen);
+  const total = Math.hypot(lin.x, lin.y, lin.z);
+  const horiz = Math.sqrt(Math.max(0, total * total - vert * vert));
+
+  const r = e.rotationRate || {};
+  const rot = Math.hypot(r.alpha || 0, r.beta || 0, r.gamma || 0);
+
+  if (learning) learnSample(total, rot);
+  else detect(total, horiz, rot);
+  record(total, horiz, rot);
+}
+
+// ===== זיהוי חפירה =====
+// שלב 1: תנועה חזקה (הדחיפה לאדמה, בכל כיוון, גם באלכסון)
+// שלב 2: אחרי שהתנועה נרגעת קצת, הרמה וזריקה מעל הכתף:
+//        סיבוב חזק של הטלפון, או תנועה חזקה שנייה
+let dipped = false;
+function detect(a, h, r) {
+  const now = performance.now();
+
+  if (state === 'stab') {
+    peak.v = Math.max(peak.v, a);
+    peak.h = Math.max(peak.h, h);
+    peak.r = Math.max(peak.r, r);
+  }
+
+  if (now < cooldownUntil) return;
+
+  if (state === 'idle' || state === 'done') {
+    if (a > settings.stab) {
+      state = 'stab';
+      stabTime = now;
+      dipped = false;
+      peak = { v: a, h: 0, r: 0 };
+      setPhase('stab', 'דחיפה זוהתה! עכשיו הרם וזרוק');
+    } else if (state === 'done') {
+      state = 'idle';
+      setPhase('', 'מוכן: דחוף את החפירה לאדמה');
+    }
+    return;
+  }
+
+  if (state === 'stab') {
+    const dt = now - stabTime;
+    if (dt > STAB_TO_TOSS_MAX) {
+      state = 'idle';
+      setPhase('', 'לא זוהתה זריקה. נסה שוב');
+      showPeaks();
+      return;
+    }
+    if (a < settings.stab * 0.5) dipped = true;
+    if (dt < STAB_TO_TOSS_MIN) return;
+    if (r > settings.toss || (dipped && a > settings.stab * 0.8)) {
+      doDig();
+    }
+  }
+}
+
+// ===== מצב "למד את התנועה שלי" =====
+let learning = false;
+let learnPeaks = [];
+let curLearn = null;
+
+function learnSample(a, r) {
+  if (!curLearn) return;
+  curLearn.a = Math.max(curLearn.a, a);
+  curLearn.r = Math.max(curLearn.r, r);
+}
+
+const sleep = ms => new Promise(res => setTimeout(res, ms));
+
+async function startLearning() {
+  learning = true;
+  learnPeaks = [];
+  $('learn').style.display = 'flex';
+
+  for (let i = 1; i <= 3; i++) {
+    $('learnTitle').textContent = `חפירה ${i} מתוך 3`;
+    $('learnSub').textContent = 'תתכונן...';
+    for (let c = 3; c >= 1; c--) {
+      $('learnBig').textContent = c;
+      await sleep(700);
+    }
+    $('learnBig').textContent = '⛏️';
+    $('learnSub').textContent = 'חפור עכשיו! תנועה אחת מלאה';
+    try { if (navigator.vibrate) navigator.vibrate(150); } catch (e) {}
+    curLearn = { a: 0, r: 0 };
+    await sleep(2200);
+    learnPeaks.push(curLearn);
+    curLearn = null;
+    try { if (navigator.vibrate) navigator.vibrate([60, 60, 60]); } catch (e) {}
+    $('learnBig').textContent = '✔';
+    $('learnSub').textContent = `תנועה ${learnPeaks[i - 1].a.toFixed(1)} | סיבוב ${Math.round(learnPeaks[i - 1].r)}`;
+    await sleep(1200);
+  }
+
+  const minA = Math.min(...learnPeaks.map(p => p.a));
+  const minR = Math.min(...learnPeaks.map(p => p.r));
+  settings.stab = Math.max(3, Math.min(20, Math.round(minA * 0.55 * 2) / 2));
+  settings.toss = Math.max(60, Math.min(400, Math.round(minR * 0.5 / 10) * 10));
+  saveSettings();
+  refreshSliders();
+
+  $('learnBig').textContent = '🎉';
+  $('learnTitle').textContent = 'התנועה שלך נשמרה';
+  $('learnSub').textContent = `סף דחיפה ${settings.stab} | סף זריקה ${settings.toss}`;
+  await sleep(2200);
+
+  $('learn').style.display = 'none';
+  learning = false;
+  state = 'idle';
+  setPhase('', 'מוכן: דחוף את החפירה לאדמה');
+}
+
+$('learnBtn').addEventListener('click', () => {
+  if (!grav) { setPhase('', 'קודם לחץ התחל ואשר חיישנים'); return; }
+  if (!learning) startLearning();
+});
+
+function setPhase(cls, text) {
+  const p = $('phase');
+  p.className = cls;
+  p.textContent = text;
+}
+
+function showPeaks() {
+  $('peaks').textContent =
+    `שיא אחרון: תנועה ${peak.v.toFixed(1)} | תנופה ${peak.h.toFixed(1)} | סיבוב ${Math.round(peak.r)}`;
+}
+
+// ===== חפירה מוצלחת =====
+function doDig() {
+  digs++;
+  progress++;
+  state = 'done';
+  cooldownUntil = performance.now() + COOLDOWN;
+
+  showPeaks();
+  setPhase('dig', '✔ חפירה!');
+  $('count').textContent = digs;
+
+  const depth = Math.min(1, progress / settings.goal);
+  $('holeShape').style.height = (depth * 75) + '%';
+  $('progFill').style.width = (depth * 100) + '%';
+
+  try { if (navigator.vibrate) navigator.vibrate(70); } catch (e) {}
+  playDigSound();
+  throwDirt();
+
+  if (progress >= settings.goal) setTimeout(showTreasure, 400);
+}
+
+// ===== צליל אדמה =====
+function playDigSound() {
+  if (!audioCtx) return;
+  try {
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const len = 0.25;
+    const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * len, audioCtx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) {
+      d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2);
+    }
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 900;
+    const gain = audioCtx.createGain();
+    gain.gain.value = 0.8;
+    src.connect(filter).connect(gain).connect(audioCtx.destination);
+    src.start();
+  } catch (e) {}
+}
+
+// ===== אנימציית אדמה עפה =====
+function throwDirt() {
+  const hole = $('hole');
+  const w = hole.clientWidth, H = hole.clientHeight;
+  const dir = Math.random() < 0.5 ? -1 : 1;
+  for (let i = 0; i < 18; i++) {
+    const el = document.createElement('div');
+    el.className = 'dirt';
+    const s = 6 + Math.random() * 10;
+    el.style.width = el.style.height = s + 'px';
+    el.style.left = (w / 2 - s / 2) + 'px';
+    el.style.top = (H * 0.35) + 'px';
+    el.style.background = ['#7a5230', '#5e3d22', '#8c6239'][i % 3];
+    hole.appendChild(el);
+
+    const vx = dir * (60 + Math.random() * 140);
+    const vy = -(120 + Math.random() * 160);
+    const t0 = performance.now();
+    (function anim(t) {
+      const s2 = (t - t0) / 1000;
+      const x = vx * s2, y = vy * s2 + 500 * s2 * s2;
+      el.style.transform = `translate(${x}px,${y}px)`;
+      el.style.opacity = Math.max(0, 1 - s2 / 0.8);
+      if (s2 < 0.8) requestAnimationFrame(anim); else el.remove();
+    })(t0);
+  }
+}
+
+// ===== אוצר =====
+const TREASURES = [
+  ['🪙', 'מטבע זהב'], ['💎', 'יהלום'], ['👑', 'כתר עתיק'],
+  ['🏺', 'כד עתיק'], ['🦴', 'עצם דינוזאור'], ['💍', 'טבעת'], ['🗝️', 'מפתח מסתורי']
+];
+
+function showTreasure() {
+  const [icon, name] = TREASURES[Math.floor(Math.random() * TREASURES.length)];
+  $('tIcon').textContent = icon;
+  $('tName').textContent = 'מצאת ' + name + '!';
+  $('treasure').style.display = 'flex';
+  try { if (navigator.vibrate) navigator.vibrate([100, 60, 100, 60, 250]); } catch (e) {}
+}
+
+$('tBtn').addEventListener('click', () => {
+  $('treasure').style.display = 'none';
+  progress = 0;
+  $('holeShape').style.height = '0';
+  $('progFill').style.width = '0';
+});
+
+// לחיצה על הבור = חפירה ידנית (לבדיקה בלי תנועה)
+$('hole').addEventListener('click', () => {
+  if ($('treasure').style.display !== 'flex') doDig();
+});
+
+// ===== פסים וגרף =====
+let latest = { v: 0, h: 0, r: 0 };
+function record(v, h, r) {
+  latest = { v, h, r };
+  history.push(latest);
+  if (history.length > HIST_LEN) history.shift();
+}
+
+const canvas = $('graph');
+const ctx = canvas.getContext('2d');
+
+function resizeCanvas() {
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = canvas.clientWidth * dpr;
+  canvas.height = canvas.clientHeight * dpr;
+}
+window.addEventListener('resize', resizeCanvas);
+
+function drawLine(key, max, color) {
+  const W = canvas.width, H = canvas.height;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2 * (window.devicePixelRatio || 1);
+  ctx.beginPath();
+  history.forEach((p, i) => {
+    const x = (i / (HIST_LEN - 1)) * W;
+    const y = H - Math.min(1, p[key] / max) * H;
+    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+  });
+  ctx.stroke();
+}
+
+function drawThreshold(val, max, color) {
+  const W = canvas.width, H = canvas.height;
+  const y = H - Math.min(1, val / max) * H;
+  ctx.strokeStyle = color;
+  ctx.setLineDash([6, 6]);
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function setBar(f, n, m, val, max, th) {
+  $(f).style.width = Math.min(100, val / max * 100) + '%';
+  $(n).textContent = max > 100 ? Math.round(val) : val.toFixed(1);
+  $(m).style.right = Math.min(100, th / max * 100) + '%';
+}
+
+function loop() {
+  setBar('fV', 'nV', 'mV', latest.v, MAX_V, settings.stab);
+  setBar('fH', 'nH', 'mH', latest.h, MAX_H, settings.stab);
+  setBar('fR', 'nR', 'mR', latest.r, MAX_R, settings.toss);
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawThreshold(settings.stab, MAX_V, 'rgba(217,139,43,.6)');
+  drawThreshold(settings.toss, MAX_R, 'rgba(108,196,108,.6)');
+  drawLine('v', MAX_V, '#d98b2b');
+  drawLine('h', MAX_H, '#4fa3e0');
+  drawLine('r', MAX_R, '#6cc46c');
+
+  requestAnimationFrame(loop);
+}
+
+// ===== סליידרים =====
+function bindSlider(id, labelId, key, fmt) {
+  const s = $(id);
+  s.value = settings[key];
+  $(labelId).textContent = fmt(settings[key]);
+  s.addEventListener('input', () => {
+    settings[key] = parseFloat(s.value);
+    $(labelId).textContent = fmt(settings[key]);
+    saveSettings();
+  });
+}
+bindSlider('sStab', 'lStab', 'stab', v => v.toFixed(1));
+bindSlider('sToss', 'lToss', 'toss', v => Math.round(v));
+bindSlider('sGoal', 'lGoal', 'goal', v => v);
+
+function refreshSliders() {
+  $('sStab').value = settings.stab; $('lStab').textContent = settings.stab.toFixed(1);
+  $('sToss').value = settings.toss; $('lToss').textContent = Math.round(settings.toss);
+}
+
+resizeCanvas();
+loop();
+</script>
+</body>
+</html>

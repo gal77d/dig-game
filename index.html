@@ -2,513 +2,466 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>בדיקת חפירה</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>גלאי מתכות</title>
+<link rel="manifest" href="detector.webmanifest">
+<link rel="apple-touch-icon" href="icons/detector-180.png">
+<link rel="icon" href="icons/detector-192.png">
+<meta name="theme-color" content="#1d2418">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="גלאי מתכות">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:system-ui,-apple-system,sans-serif;background:#1b140e;color:#f3e6d3;min-height:100vh;overflow-x:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
-#start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:#1b140e;z-index:10;padding:24px;text-align:center}
-#start h1{font-size:34px}
-#start p{opacity:.85;line-height:1.6;max-width:340px}
-button{font:inherit;font-size:20px;padding:16px 34px;border:none;border-radius:14px;background:#d98b2b;color:#1b140e;font-weight:800}
-#err{color:#ff7a6b;font-size:15px}
-#app{padding:14px;display:flex;flex-direction:column;gap:14px;max-width:520px;margin:0 auto}
-#hole{position:relative;height:210px;border-radius:18px;background:linear-gradient(#6b8f3a 0 20%,#5a3b22 20%);overflow:hidden}
-#holeShape{position:absolute;left:50%;top:20%;transform:translateX(-50%);width:55%;height:0;background:#24160b;border-radius:0 0 50% 50%;transition:height .25s}
-#count{position:absolute;top:6px;right:14px;font-size:52px;font-weight:900;text-shadow:0 2px 6px #000}
-#countLabel{position:absolute;top:66px;right:16px;font-size:13px;opacity:.85}
-#phase{text-align:center;font-size:21px;font-weight:800;padding:12px;border-radius:12px;background:#2c2118;transition:background .15s}
-#phase.stab{background:#8a5a14}
-#phase.dig{background:#3f7a2a}
-.prog{height:16px;background:#2c2118;border-radius:8px;overflow:hidden}
-#progFill{height:100%;width:0;background:linear-gradient(90deg,#d98b2b,#ffd166);transition:width .25s}
-.bars{display:flex;flex-direction:column;gap:8px}
-.bar{display:flex;align-items:center;gap:8px;font-size:14px}
-.bar>span{width:78px}
-.bar>b{width:44px;text-align:left;font-variant-numeric:tabular-nums}
-.track{flex:1;height:14px;background:#2c2118;border-radius:7px;overflow:hidden;position:relative}
-.fill{height:100%;width:0}
-.mark{position:absolute;top:0;bottom:0;width:2px;background:#fff}
-canvas{width:100%;height:130px;background:#120d08;border-radius:12px;display:block}
-.legend{display:flex;gap:14px;font-size:13px;justify-content:center}
-.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-left:4px}
-.set{background:#2c2118;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px}
-.set label{font-size:14px;display:flex;justify-content:space-between}
-input[type=range]{width:100%}
-#peaks{font-size:13px;opacity:.8;text-align:center}
-#treasure{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:rgba(0,0,0,.85);z-index:20;text-align:center}
-#treasure .big{font-size:96px;animation:pop .5s}
-#treasure .t{font-size:26px;font-weight:800}
-@keyframes pop{0%{transform:scale(0) rotate(-30deg)}70%{transform:scale(1.2)}100%{transform:scale(1)}}
-#learn{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:#1b140e;z-index:15;text-align:center;padding:24px}
-#learn .big{font-size:110px;font-weight:900}
-#learn .t{font-size:24px;font-weight:800}
-#learnSub{font-size:20px;opacity:.9}
-#learnBtn{background:#4fa3e0}
-.dirt{position:absolute;border-radius:50%;background:#7a5230;pointer-events:none}
+html,body{height:100%}
+body{font-family:system-ui,-apple-system,sans-serif;background:#1d2418;color:#eef2e4;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+button{font:inherit;border:none;border-radius:14px;font-weight:800;color:#1d2418;background:#ffd166;padding:14px 24px;font-size:19px}
+.screen{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 16px)}
+
+#start{display:flex;justify-content:center;gap:16px;text-align:center;background:radial-gradient(circle at 50% 30%,#3a4a2c,#1d2418)}
+#start h1{font-size:40px}
+#start p{line-height:1.6;opacity:.9;max-width:340px}
+#start .modes{display:flex;flex-direction:column;gap:12px;width:100%;max-width:320px}
+#start .modes button.alt{background:#8fd16a}
+#err{color:#ff8a7a;font-size:15px;min-height:20px}
+#total{font-size:15px;opacity:.8}
+
+#detect{justify-content:space-between}
+#top{width:100%;display:flex;justify-content:space-between;align-items:center;font-size:15px}
+#top .pill{background:rgba(255,255,255,.1);padding:6px 12px;border-radius:12px;font-weight:700}
+#gauge{width:min(86vw,380px);height:min(86vw,380px)}
+#sigTxt{font-size:44px;font-weight:900;margin-top:-20px}
+#hint{font-size:19px;font-weight:700;text-align:center;min-height:52px;padding:0 10px}
+#bars{direction:ltr;display:flex;gap:6px;align-items:flex-end;height:60px}
+#bars div{width:22px;border-radius:5px;background:rgba(255,255,255,.12);transition:background .1s}
+#bottom{display:flex;gap:10px;width:100%}
+#bottom button{flex:1;font-size:16px;padding:12px;background:rgba(255,255,255,.12);color:#eef2e4}
+
+#dig{justify-content:center;gap:18px;background:linear-gradient(#6b8f3a 0 30%,#5a3b22 30%)}
+#dig h2{font-size:30px;text-shadow:0 2px 6px #000;text-align:center}
+#holeBox{position:relative;width:240px;height:200px}
+#hole{position:absolute;left:50%;top:0;transform:translateX(-50%);width:200px;height:0;background:#24160b;border-radius:0 0 50% 50%;transition:height .15s}
+#digBtn{width:170px;height:170px;border-radius:50%;font-size:30px;box-shadow:0 8px 0 #b8902d}
+#digBtn:active{transform:translateY(5px);box-shadow:0 3px 0 #b8902d}
+#digProg{width:80%;height:18px;background:rgba(0,0,0,.35);border-radius:9px;overflow:hidden}
+#digFill{height:100%;width:0;background:#ffd166;transition:width .1s}
+.dirt{position:absolute;border-radius:50%;pointer-events:none}
+
+#found{justify-content:center;gap:14px;text-align:center;background:rgba(10,14,8,.95)}
+#found .big{font-size:120px;animation:pop .6s}
+#found .t{font-size:30px;font-weight:900}
+#found .r{font-size:18px;font-weight:800;padding:4px 14px;border-radius:10px}
+@keyframes pop{0%{transform:scale(0) rotate(-40deg)}70%{transform:scale(1.2)}100%{transform:scale(1)}}
 </style>
 </head>
 <body>
 
-<div id="start">
-  <h1>⛏️ בדיקת חפירה</h1>
-  <p>החזק את הטלפון בשתי ידיים כמו ידית של את חפירה.<br>דחוף חזק למטה לתוך האדמה, ואז זרוק את האדמה הצידה.</p>
-  <button id="startBtn">התחל</button>
+<div id="start" class="screen">
+  <h1>🔍 גלאי מתכות</h1>
+  <p>החזק את הטלפון שטוח לפניך, כמו גלאי מתכות, וטאטא לאט ימינה ושמאלה.<br>
+  ככל שהצפצוף מהיר יותר, אתה מכוון קרוב יותר לאוצר.</p>
+  <div class="modes">
+    <button id="homeBtn" class="alt">🏠 תרגול בבית</button>
+    <button id="gpsBtn">🌳 ציד אוצרות בחוץ (GPS)</button>
+  </div>
+  <div id="total"></div>
   <div id="err"></div>
 </div>
 
-<div id="app">
-  <div id="hole">
-    <div id="holeShape"></div>
-    <div id="count">0</div>
-    <div id="countLabel">חפירות</div>
+<div id="detect" class="screen">
+  <div id="top">
+    <div class="pill" id="modeTxt"></div>
+    <div class="pill" id="countTxt">💰 0</div>
   </div>
-
-  <div id="phase">מוכן: דחוף את החפירה לאדמה</div>
-
-  <div class="prog"><div id="progFill"></div></div>
-
-  <div class="bars">
-    <div class="bar"><span>תנועה ↕</span><div class="track"><div class="fill" id="fV" style="background:#d98b2b"></div><div class="mark" id="mV"></div></div><b id="nV">0</b></div>
-    <div class="bar"><span>תנופה ↔</span><div class="track"><div class="fill" id="fH" style="background:#4fa3e0"></div><div class="mark" id="mH"></div></div><b id="nH">0</b></div>
-    <div class="bar"><span>סיבוב ⟳</span><div class="track"><div class="fill" id="fR" style="background:#6cc46c"></div><div class="mark" id="mR"></div></div><b id="nR">0</b></div>
+  <canvas id="gauge"></canvas>
+  <div id="sigTxt">0%</div>
+  <div id="bars"></div>
+  <div id="hint"></div>
+  <div id="bottom">
+    <button id="backBtn">↩ חזרה</button>
+    <button id="soundBtn">🔊 צליל</button>
   </div>
-
-  <canvas id="graph"></canvas>
-  <div class="legend"><span><i style="background:#d98b2b"></i>תנועה</span><span><i style="background:#4fa3e0"></i>תנופה</span><span><i style="background:#6cc46c"></i>סיבוב</span></div>
-
-  <div class="set">
-    <label><span>סף דחיפה (m/s²)</span><span id="lStab"></span></label>
-    <input type="range" id="sStab" min="3" max="20" step="0.5">
-    <label><span>סף זריקה (סיבוב °/s)</span><span id="lToss"></span></label>
-    <input type="range" id="sToss" min="60" max="400" step="10">
-    <label><span>חפירות עד אוצר</span><span id="lGoal"></span></label>
-    <input type="range" id="sGoal" min="3" max="20" step="1">
-  </div>
-
-  <button id="learnBtn">🎯 למד את התנועה שלי</button>
-
-  <div id="peaks">שיא אחרון: תנועה 0 | תנופה 0 | סיבוב 0</div>
 </div>
 
-<div id="learn">
-  <div id="learnTitle" class="t">חפירה 1 מתוך 3</div>
-  <div id="learnBig" class="big">3</div>
-  <div id="learnSub">תתכונן...</div>
+<div id="dig" class="screen">
+  <h2>⛏️ יש פה משהו! חפור!</h2>
+  <div id="holeBox"><div id="hole"></div></div>
+  <div id="digProg"><div id="digFill"></div></div>
+  <button id="digBtn">חפור</button>
 </div>
 
-<div id="treasure">
-  <div class="big" id="tIcon">💎</div>
-  <div class="t" id="tName">מצאת יהלום!</div>
-  <button id="tBtn">המשך לחפור</button>
+<div id="found" class="screen">
+  <div class="big" id="fIcon">💎</div>
+  <div class="t" id="fName"></div>
+  <div class="r" id="fRar"></div>
+  <button id="nextBtn">המשך לחפש</button>
 </div>
 
 <script>
-// ===== הגדרות =====
-const settings = { stab: 6, toss: 140, goal: 8 };
-try {
-  const saved = JSON.parse(localStorage.getItem('digSettings2') || 'null');
-  if (saved) Object.assign(settings, saved);
-} catch (e) {}
-
-function saveSettings() {
-  try { localStorage.setItem('digSettings2', JSON.stringify(settings)); } catch (e) {}
+const $ = id => document.getElementById(id);
+function show(id) {
+  document.querySelectorAll('.screen').forEach(s => s.style.display = 'none');
+  $(id).style.display = 'flex';
 }
 
-const MAX_V = 25, MAX_H = 25, MAX_R = 500;
-const STAB_TO_TOSS_MIN = 150;   // מילישניות מינימום בין דחיפה לזריקה
-const STAB_TO_TOSS_MAX = 2000;  // אם לא זרקת תוך הזמן הזה, מתחילים מחדש
-const COOLDOWN = 450;
+// ================= אוצרות =================
+const TREASURES = [
+  { icon: '🥫', name: 'פחית ישנה',   rar: 'זבל',  color: '#999',    w: 22 },
+  { icon: '🔩', name: 'בורג חלוד',   rar: 'זבל',  color: '#999',    w: 14 },
+  { icon: '🪙', name: 'מטבע עתיק',   rar: 'רגיל', color: '#8fd16a', w: 24 },
+  { icon: '🗝️', name: 'מפתח מסתורי', rar: 'רגיל', color: '#8fd16a', w: 14 },
+  { icon: '💍', name: 'טבעת זהב',    rar: 'נדיר', color: '#4fb3ff', w: 10 },
+  { icon: '⌚', name: 'שעון כיס',    rar: 'נדיר', color: '#4fb3ff', w: 8 },
+  { icon: '💎', name: 'יהלום',       rar: 'אפי',  color: '#c77dff', w: 5 },
+  { icon: '👑', name: 'כתר המלך',    rar: 'אגדי', color: '#ffb84d', w: 3 }
+];
+function pickTreasure() {
+  const tot = TREASURES.reduce((s, t) => s + t.w, 0);
+  let r = Math.random() * tot;
+  for (const t of TREASURES) { r -= t.w; if (r <= 0) return t; }
+  return TREASURES[0];
+}
 
-// ===== מצב =====
+let foundCount = 0;
+try { foundCount = parseInt(localStorage.getItem('detectorCount') || '0', 10) || 0; } catch (e) {}
+function updateCount() {
+  $('countTxt').textContent = '💰 ' + foundCount;
+  $('total').textContent = foundCount ? `מצאת עד עכשיו ${foundCount} אוצרות` : '';
+}
+updateCount();
+
+// ================= מצפן =================
+let headingSm = null;
+let gotOrientation = false;
+
+function angDiff(a, b) { return ((a - b + 540) % 360) - 180; }
+
+function onOrientation(e) {
+  let h = null;
+  if (typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading;           // אייפון
+  else if (e.absolute && typeof e.alpha === 'number') h = (360 - e.alpha) % 360;        // אנדרואיד
+  else if (typeof e.alpha === 'number' && mode === 'home') h = (360 - e.alpha) % 360;   // בבית מספיק כיוון יחסי
+  if (h == null) return;
+  gotOrientation = true;
+  if (headingSm == null) headingSm = h;
+  headingSm = (headingSm + angDiff(h, headingSm) * 0.35 + 360) % 360;
+}
+
+// ================= GPS =================
+let pos = null, accuracy = null, watchId = null;
+let targets = [];
+
+function toRad(d) { return d * Math.PI / 180; }
+function distM(a, b) {
+  const R = 6371000;
+  const dLat = toRad(b.lat - a.lat), dLon = toRad(b.lon - a.lon);
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+function bearing(a, b) {
+  const y = Math.sin(toRad(b.lon - a.lon)) * Math.cos(toRad(b.lat));
+  const x = Math.cos(toRad(a.lat)) * Math.sin(toRad(b.lat)) -
+            Math.sin(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.cos(toRad(b.lon - a.lon));
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+function offset(p, distance, brg) {
+  const R = 6371000, d = distance / R, b = toRad(brg);
+  const la1 = toRad(p.lat), lo1 = toRad(p.lon);
+  const la2 = Math.asin(Math.sin(la1) * Math.cos(d) + Math.cos(la1) * Math.sin(d) * Math.cos(b));
+  const lo2 = lo1 + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(la1), Math.cos(d) - Math.sin(la1) * Math.sin(la2));
+  return { lat: la2 * 180 / Math.PI, lon: lo2 * 180 / Math.PI };
+}
+function spawnTargets() {
+  targets = [];
+  for (let i = 0; i < 5; i++) targets.push(offset(pos, 25 + Math.random() * 65, Math.random() * 360));
+}
+function startGPS() {
+  if (!navigator.geolocation) { $('err').textContent = 'אין GPS בדפדפן הזה'; return false; }
+  watchId = navigator.geolocation.watchPosition(p => {
+    pos = { lat: p.coords.latitude, lon: p.coords.longitude };
+    accuracy = p.coords.accuracy;
+    gpsError = false;
+    if (!targets.length && accuracy < 60) spawnTargets();
+  }, err => {
+    if (err.code === 1) gpsError = true;   // רק סירוב הרשאה הוא חסימה אמיתית
+  }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+  return true;
+}
+let gpsError = false;
+
+// ================= מצב המשחק =================
+let mode = 'home';
+let homeTarget = 0;
+let lockSince = 0;
+let signalSm = 0;
 let state = 'idle';
-let stabTime = 0;
-let cooldownUntil = 0;
-let digs = 0;
-let progress = 0;
-let grav = null;
-let peak = { v: 0, h: 0, r: 0 };
-let audioCtx = null;
-const history = [];
-const HIST_LEN = 180;
+let currentTarget = -1;
+let listening = false;
 
-const $ = id => document.getElementById(id);
+function newHomeTarget() {
+  homeTarget = Math.random() * 360;
+  lockSince = 0;
+}
 
-// ===== התחלה ובקשת הרשאה =====
-$('startBtn').addEventListener('click', async () => {
-  try {
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  } catch (e) {}
+async function begin(m) {
+  mode = m;
+  $('err').textContent = '';
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+  try { if (audioCtx && audioCtx.state === 'suspended') await audioCtx.resume(); } catch (e) {}
 
-  if (typeof DeviceMotionEvent === 'undefined') {
-    $('err').textContent = 'הדפדפן הזה לא תומך בחיישני תנועה.';
-    return;
-  }
-  if (typeof DeviceMotionEvent.requestPermission === 'function') {
+  if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
     try {
-      const res = await DeviceMotionEvent.requestPermission();
-      if (res !== 'granted') {
-        $('err').textContent = 'צריך לאשר גישה לחיישני התנועה. רענן ונסה שוב.';
-        return;
-      }
-    } catch (e) {
-      $('err').textContent = 'שגיאה בבקשת הרשאה: ' + e.message;
-      return;
-    }
+      const r = await DeviceOrientationEvent.requestPermission();
+      if (r !== 'granted') { $('err').textContent = 'צריך לאשר חיישני תנועה. רענן ונסה שוב.'; return; }
+    } catch (e) { $('err').textContent = 'שגיאה: ' + e.message; return; }
   }
-  if (!window.isSecureContext) {
-    $('err').textContent = 'חיישני תנועה עובדים רק בכתובת https.';
+  if (!listening) {
+    window.addEventListener('deviceorientationabsolute', onOrientation);
+    window.addEventListener('deviceorientation', onOrientation);
+    listening = true;
   }
-
-  window.addEventListener('devicemotion', onMotion);
-  $('start').style.display = 'none';
-
   try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (e) {}
 
-  setTimeout(() => {
-    if (!grav) $('phase').textContent = 'לא מתקבלים נתונים מהחיישנים';
-  }, 2000);
-});
-
-// ===== קריאת חיישנים =====
-function onMotion(e) {
-  const aig = e.accelerationIncludingGravity;
-  if (!aig || aig.x == null) return;
-
-  const acc = e.acceleration;
-  let lin, g;
-
-  if (acc && acc.x != null) {
-    // הטלפון נותן תאוצה בלי כבידה: הכבידה = ההפרש
-    lin = { x: acc.x, y: acc.y, z: acc.z };
-    g = { x: aig.x - acc.x, y: aig.y - acc.y, z: aig.z - acc.z };
-    if (!grav) grav = { ...g };
-    grav.x += (g.x - grav.x) * 0.3;
-    grav.y += (g.y - grav.y) * 0.3;
-    grav.z += (g.z - grav.z) * 0.3;
+  if (mode === 'gps') {
+    gpsError = false;
+    if (!startGPS()) return;
+    $('modeTxt').textContent = '🌳 בחוץ';
   } else {
-    // גיבוי: מסננים את הכבידה בעצמנו
-    if (!grav) grav = { x: aig.x, y: aig.y, z: aig.z };
-    grav.x += (aig.x - grav.x) * 0.08;
-    grav.y += (aig.y - grav.y) * 0.08;
-    grav.z += (aig.z - grav.z) * 0.08;
-    lin = { x: aig.x - grav.x, y: aig.y - grav.y, z: aig.z - grav.z };
+    newHomeTarget();
+    $('modeTxt').textContent = '🏠 תרגול';
   }
-
-  const gLen = Math.hypot(grav.x, grav.y, grav.z) || 1;
-  const vert = Math.abs((lin.x * grav.x + lin.y * grav.y + lin.z * grav.z) / gLen);
-  const total = Math.hypot(lin.x, lin.y, lin.z);
-  const horiz = Math.sqrt(Math.max(0, total * total - vert * vert));
-
-  const r = e.rotationRate || {};
-  const rot = Math.hypot(r.alpha || 0, r.beta || 0, r.gamma || 0);
-
-  if (learning) learnSample(total, rot);
-  else detect(total, horiz, rot);
-  record(total, horiz, rot);
+  state = 'detect';
+  show('detect');
+  resizeGauge();
+  setTimeout(() => {
+    if (!gotOrientation) setHint('⚠️ אין מצפן. במחשב אפשר לבדוק עם העכבר');
+  }, 2500);
 }
 
-// ===== זיהוי חפירה =====
-// שלב 1: תנועה חזקה (הדחיפה לאדמה, בכל כיוון, גם באלכסון)
-// שלב 2: אחרי שהתנועה נרגעת קצת, הרמה וזריקה מעל הכתף:
-//        סיבוב חזק של הטלפון, או תנועה חזקה שנייה
-let dipped = false;
-function detect(a, h, r) {
-  const now = performance.now();
+// ================= עוצמת האות =================
+function computeSignal(now) {
+  if (headingSm == null) return 0;
 
-  if (state === 'stab') {
-    peak.v = Math.max(peak.v, a);
-    peak.h = Math.max(peak.h, h);
-    peak.r = Math.max(peak.r, r);
-  }
-
-  if (now < cooldownUntil) return;
-
-  if (state === 'idle' || state === 'done') {
-    if (a > settings.stab) {
-      state = 'stab';
-      stabTime = now;
-      dipped = false;
-      peak = { v: a, h: 0, r: 0 };
-      setPhase('stab', 'דחיפה זוהתה! עכשיו הרם וזרוק');
-    } else if (state === 'done') {
-      state = 'idle';
-      setPhase('', 'מוכן: דחוף את החפירה לאדמה');
+  if (mode === 'home') {
+    const diff = Math.abs(angDiff(homeTarget, headingSm));
+    const s = Math.pow(Math.max(0, Math.cos(toRad(diff))), 6);
+    if (diff < 12) {
+      if (!lockSince) lockSince = now;
+      setHint('🔥 חם מאוד! תחזיק יציב...');
+      if (now - lockSince > 1500) startDig();
+    } else {
+      lockSince = 0;
+      setHint(s > 0.5 ? 'חם! אתה קרוב לכיוון' : s > 0.15 ? 'פושר... תמשיך לטאטא' : 'קר. טאטא לאט ימינה ושמאלה');
     }
-    return;
+    return s;
   }
 
-  if (state === 'stab') {
-    const dt = now - stabTime;
-    if (dt > STAB_TO_TOSS_MAX) {
-      state = 'idle';
-      setPhase('', 'לא זוהתה זריקה. נסה שוב');
-      showPeaks();
-      return;
-    }
-    if (a < settings.stab * 0.5) dipped = true;
-    if (dt < STAB_TO_TOSS_MIN) return;
-    if (r > settings.toss || (dipped && a > settings.stab * 0.8)) {
-      doDig();
-    }
-  }
+  if (gpsError) { setHint('⚠️ אין גישה למיקום. אשר מיקום לדפדפן'); return 0; }
+  if (!pos) { setHint('🛰️ מחפש GPS...'); return 0; }
+  if (!targets.length) { setHint(`🛰️ מחכה לדיוק טוב יותר (${Math.round(accuracy)} מ׳)`); return 0; }
+
+  let best = -1, bestD = Infinity;
+  targets.forEach((t, i) => { const d = distM(pos, t); if (d < bestD) { bestD = d; best = i; } });
+  currentTarget = best;
+
+  const diff = Math.abs(angDiff(bearing(pos, targets[best]), headingSm));
+  const dir = Math.pow(Math.max(0, Math.cos(toRad(diff))), 3);
+  const prox = Math.max(0.05, Math.min(1, 1 - (bestD - 6) / 110));
+
+  if (bestD < 8) { startDig(); return 1; }
+
+  const near = bestD < 18;
+  const s = near ? prox * (0.75 + 0.25 * dir) : prox * (0.25 + 0.75 * dir);
+  const acc = accuracy ? ` · דיוק ${Math.round(accuracy)} מ׳` : '';
+  setHint((near ? 'חם מאוד! לך לאט לכיוון הצפצוף' :
+           dir > 0.6 ? 'הכיוון נכון! תתחיל ללכת' : 'טאטא כדי למצוא את הכיוון') + acc);
+  return s;
 }
+let lastHint = '';
+function setHint(t) { if (t !== lastHint) { $('hint').textContent = t; lastHint = t; } }
 
-// ===== מצב "למד את התנועה שלי" =====
-let learning = false;
-let learnPeaks = [];
-let curLearn = null;
-
-function learnSample(a, r) {
-  if (!curLearn) return;
-  curLearn.a = Math.max(curLearn.a, a);
-  curLearn.r = Math.max(curLearn.r, r);
-}
-
-const sleep = ms => new Promise(res => setTimeout(res, ms));
-
-async function startLearning() {
-  learning = true;
-  learnPeaks = [];
-  $('learn').style.display = 'flex';
-
-  for (let i = 1; i <= 3; i++) {
-    $('learnTitle').textContent = `חפירה ${i} מתוך 3`;
-    $('learnSub').textContent = 'תתכונן...';
-    for (let c = 3; c >= 1; c--) {
-      $('learnBig').textContent = c;
-      await sleep(700);
-    }
-    $('learnBig').textContent = '⛏️';
-    $('learnSub').textContent = 'חפור עכשיו! תנועה אחת מלאה';
-    try { if (navigator.vibrate) navigator.vibrate(150); } catch (e) {}
-    curLearn = { a: 0, r: 0 };
-    await sleep(2200);
-    learnPeaks.push(curLearn);
-    curLearn = null;
-    try { if (navigator.vibrate) navigator.vibrate([60, 60, 60]); } catch (e) {}
-    $('learnBig').textContent = '✔';
-    $('learnSub').textContent = `תנועה ${learnPeaks[i - 1].a.toFixed(1)} | סיבוב ${Math.round(learnPeaks[i - 1].r)}`;
-    await sleep(1200);
-  }
-
-  const minA = Math.min(...learnPeaks.map(p => p.a));
-  const minR = Math.min(...learnPeaks.map(p => p.r));
-  settings.stab = Math.max(3, Math.min(20, Math.round(minA * 0.55 * 2) / 2));
-  settings.toss = Math.max(60, Math.min(400, Math.round(minR * 0.5 / 10) * 10));
-  saveSettings();
-  refreshSliders();
-
-  $('learnBig').textContent = '🎉';
-  $('learnTitle').textContent = 'התנועה שלך נשמרה';
-  $('learnSub').textContent = `סף דחיפה ${settings.stab} | סף זריקה ${settings.toss}`;
-  await sleep(2200);
-
-  $('learn').style.display = 'none';
-  learning = false;
-  state = 'idle';
-  setPhase('', 'מוכן: דחוף את החפירה לאדמה');
-}
-
-$('learnBtn').addEventListener('click', () => {
-  if (!grav) { setPhase('', 'קודם לחץ התחל ואשר חיישנים'); return; }
-  if (!learning) startLearning();
-});
-
-function setPhase(cls, text) {
-  const p = $('phase');
-  p.className = cls;
-  p.textContent = text;
-}
-
-function showPeaks() {
-  $('peaks').textContent =
-    `שיא אחרון: תנועה ${peak.v.toFixed(1)} | תנופה ${peak.h.toFixed(1)} | סיבוב ${Math.round(peak.r)}`;
-}
-
-// ===== חפירה מוצלחת =====
-function doDig() {
-  digs++;
-  progress++;
-  state = 'done';
-  cooldownUntil = performance.now() + COOLDOWN;
-
-  showPeaks();
-  setPhase('dig', '✔ חפירה!');
-  $('count').textContent = digs;
-
-  const depth = Math.min(1, progress / settings.goal);
-  $('holeShape').style.height = (depth * 75) + '%';
-  $('progFill').style.width = (depth * 100) + '%';
-
-  try { if (navigator.vibrate) navigator.vibrate(70); } catch (e) {}
-  playDigSound();
-  throwDirt();
-
-  if (progress >= settings.goal) setTimeout(showTreasure, 400);
-}
-
-// ===== צליל אדמה =====
-function playDigSound() {
-  if (!audioCtx) return;
+// ================= צליל ורטט =================
+let audioCtx = null, soundOn = true, nextBeep = 0;
+function beep(freq, dur, vol, type) {
+  if (!audioCtx || !soundOn) return;
   try {
-    if (audioCtx.state === 'suspended') audioCtx.resume();
-    const len = 0.25;
-    const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * len, audioCtx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) {
-      d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2);
-    }
-    const src = audioCtx.createBufferSource();
-    src.buffer = buf;
-    const filter = audioCtx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 900;
-    const gain = audioCtx.createGain();
-    gain.gain.value = 0.8;
-    src.connect(filter).connect(gain).connect(audioCtx.destination);
-    src.start();
+    const o = audioCtx.createOscillator(), gn = audioCtx.createGain();
+    o.type = type || 'square';
+    o.frequency.value = freq;
+    const t0 = audioCtx.currentTime;
+    gn.gain.setValueAtTime(vol, t0);
+    gn.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    o.connect(gn).connect(audioCtx.destination);
+    o.start(t0); o.stop(t0 + dur + 0.02);
   } catch (e) {}
 }
+function vib(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
 
-// ===== אנימציית אדמה עפה =====
+function detectorSound(now, s) {
+  if (now < nextBeep) return;
+  beep(320 + s * 1000, 0.05, 0.05 + s * 0.12);   // חזק יותר = גבוה יותר
+  if (s > 0.7) vib(20);
+  nextBeep = now + (1100 - s * 1030);              // חזק יותר = מהיר יותר
+}
+
+// ================= מד =================
+const gc = $('gauge'), g = gc.getContext('2d');
+function resizeGauge() {
+  const dpr = window.devicePixelRatio || 1;
+  gc.width = gc.clientWidth * dpr; gc.height = gc.clientHeight * dpr;
+}
+window.addEventListener('resize', resizeGauge);
+
+function drawGauge(s) {
+  const W = gc.width, H = gc.height, cx = W / 2, cy = H * 0.62, r = W * 0.42;
+  g.clearRect(0, 0, W, H);
+  const a0 = Math.PI * 1.15, a1 = Math.PI * 1.85, steps = 60;
+  for (let i = 0; i < steps; i++) {
+    const t = i / steps, a = a0 + (a1 - a0) * t;
+    g.strokeStyle = `hsl(${120 - t * 120},80%,${t <= s ? 55 : 22}%)`;
+    g.lineWidth = W * 0.07;
+    g.beginPath(); g.arc(cx, cy, r, a, a + (a1 - a0) / steps + 0.01); g.stroke();
+  }
+  const wobble = Math.sin(performance.now() / 60) * 0.015 * s;
+  const a = a0 + (a1 - a0) * Math.min(1, s + wobble);
+  g.strokeStyle = '#fff'; g.lineWidth = W * 0.018; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * r * 0.92, cy + Math.sin(a) * r * 0.92); g.stroke();
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(cx, cy, W * 0.035, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.08)';
+  g.beginPath(); g.ellipse(cx, H * 0.9, W * 0.22, W * 0.06, 0, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = s > 0.7 ? '#ffd166' : 'rgba(255,255,255,.3)'; g.lineWidth = W * 0.01;
+  g.beginPath(); g.ellipse(cx, H * 0.9, W * 0.22, W * 0.06, 0, 0, Math.PI * 2); g.stroke();
+}
+
+const barsEl = $('bars');
+for (let i = 0; i < 10; i++) { const b = document.createElement('div'); b.style.height = (14 + i * 5) + 'px'; barsEl.appendChild(b); }
+function drawBars(s) {
+  [...barsEl.children].forEach((b, i) => {
+    b.style.background = s >= (i + 1) / 10 - 0.05 ? `hsl(${120 - i * 12},80%,55%)` : 'rgba(255,255,255,.12)';
+  });
+}
+
+// ================= חפירה =================
+let digTaps = 0;
+const DIG_NEED = 12;
+function startDig() {
+  if (state !== 'detect') return;
+  state = 'dig';
+  digTaps = 0;
+  $('hole').style.height = '0';
+  $('digFill').style.width = '0';
+  beep(880, 0.15, 0.2); setTimeout(() => beep(1320, 0.25, 0.2), 150);
+  vib([100, 60, 200]);
+  show('dig');
+}
+$('digBtn').addEventListener('click', () => {
+  if (state !== 'dig') return;
+  digTaps++;
+  const p = Math.min(1, digTaps / DIG_NEED);
+  $('hole').style.height = (p * 180) + 'px';
+  $('digFill').style.width = (p * 100) + '%';
+  vib(25);
+  digSound();
+  throwDirt();
+  if (digTaps >= DIG_NEED) { state = 'revealing'; setTimeout(reveal, 250); }
+});
+function digSound() {
+  if (!audioCtx || !soundOn) return;
+  try {
+    const len = 0.18, buf = audioCtx.createBuffer(1, audioCtx.sampleRate * len, audioCtx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2;
+    const src = audioCtx.createBufferSource(); src.buffer = buf;
+    const f = audioCtx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 800;
+    const gn = audioCtx.createGain(); gn.gain.value = 0.7;
+    src.connect(f).connect(gn).connect(audioCtx.destination); src.start();
+  } catch (e) {}
+}
 function throwDirt() {
-  const hole = $('hole');
-  const w = hole.clientWidth, H = hole.clientHeight;
+  const box = $('holeBox');
   const dir = Math.random() < 0.5 ? -1 : 1;
-  for (let i = 0; i < 18; i++) {
+  for (let i = 0; i < 12; i++) {
     const el = document.createElement('div');
     el.className = 'dirt';
     const s = 6 + Math.random() * 10;
     el.style.width = el.style.height = s + 'px';
-    el.style.left = (w / 2 - s / 2) + 'px';
-    el.style.top = (H * 0.35) + 'px';
+    el.style.left = (120 - s / 2) + 'px';
+    el.style.top = '20px';
     el.style.background = ['#7a5230', '#5e3d22', '#8c6239'][i % 3];
-    hole.appendChild(el);
-
-    const vx = dir * (60 + Math.random() * 140);
-    const vy = -(120 + Math.random() * 160);
-    const t0 = performance.now();
+    box.appendChild(el);
+    const vx = dir * (50 + Math.random() * 130), vy = -(140 + Math.random() * 150), t0 = performance.now();
     (function anim(t) {
-      const s2 = (t - t0) / 1000;
-      const x = vx * s2, y = vy * s2 + 500 * s2 * s2;
-      el.style.transform = `translate(${x}px,${y}px)`;
-      el.style.opacity = Math.max(0, 1 - s2 / 0.8);
-      if (s2 < 0.8) requestAnimationFrame(anim); else el.remove();
+      const k = (t - t0) / 1000;
+      el.style.transform = `translate(${vx * k}px,${vy * k + 500 * k * k}px)`;
+      el.style.opacity = Math.max(0, 1 - k / 0.8);
+      if (k < 0.8) requestAnimationFrame(anim); else el.remove();
     })(t0);
   }
 }
-
-// ===== אוצר =====
-const TREASURES = [
-  ['🪙', 'מטבע זהב'], ['💎', 'יהלום'], ['👑', 'כתר עתיק'],
-  ['🏺', 'כד עתיק'], ['🦴', 'עצם דינוזאור'], ['💍', 'טבעת'], ['🗝️', 'מפתח מסתורי']
-];
-
-function showTreasure() {
-  const [icon, name] = TREASURES[Math.floor(Math.random() * TREASURES.length)];
-  $('tIcon').textContent = icon;
-  $('tName').textContent = 'מצאת ' + name + '!';
-  $('treasure').style.display = 'flex';
-  try { if (navigator.vibrate) navigator.vibrate([100, 60, 100, 60, 250]); } catch (e) {}
+function reveal() {
+  state = 'found';
+  const t = pickTreasure();
+  $('fIcon').textContent = t.icon;
+  $('fName').textContent = 'מצאת ' + t.name + '!';
+  $('fRar').textContent = t.rar;
+  $('fRar').style.background = t.color;
+  $('fRar').style.color = '#1d2418';
+  foundCount++;
+  try { localStorage.setItem('detectorCount', foundCount); } catch (e) {}
+  updateCount();
+  [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => beep(f, 0.18, 0.15, 'triangle'), i * 110));
+  vib([80, 50, 80, 50, 250]);
+  show('found');
 }
-
-$('tBtn').addEventListener('click', () => {
-  $('treasure').style.display = 'none';
-  progress = 0;
-  $('holeShape').style.height = '0';
-  $('progFill').style.width = '0';
+$('nextBtn').addEventListener('click', () => {
+  if (mode === 'gps') {
+    if (currentTarget >= 0) targets.splice(currentTarget, 1);
+    if (!targets.length && pos) spawnTargets();
+  } else {
+    newHomeTarget();
+  }
+  state = 'detect';
+  show('detect');
+  resizeGauge();
 });
 
-// לחיצה על הבור = חפירה ידנית (לבדיקה בלי תנועה)
-$('hole').addEventListener('click', () => {
-  if ($('treasure').style.display !== 'flex') doDig();
+// ================= כפתורים =================
+$('homeBtn').addEventListener('click', () => begin('home'));
+$('gpsBtn').addEventListener('click', () => begin('gps'));
+$('backBtn').addEventListener('click', () => {
+  state = 'idle';
+  if (watchId != null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+  targets = []; pos = null;
+  show('start');
+});
+$('soundBtn').addEventListener('click', () => {
+  soundOn = !soundOn;
+  $('soundBtn').textContent = soundOn ? '🔊 צליל' : '🔇 שקט';
 });
 
-// ===== פסים וגרף =====
-let latest = { v: 0, h: 0, r: 0 };
-function record(v, h, r) {
-  latest = { v, h, r };
-  history.push(latest);
-  if (history.length > HIST_LEN) history.shift();
-}
+// בדיקה במחשב: העכבר מחליף את המצפן
+window.addEventListener('mousemove', e => {
+  if (gotOrientation) return;
+  headingSm = (e.clientX / window.innerWidth) * 360;
+});
 
-const canvas = $('graph');
-const ctx = canvas.getContext('2d');
-
-function resizeCanvas() {
-  const dpr = window.devicePixelRatio || 1;
-  canvas.width = canvas.clientWidth * dpr;
-  canvas.height = canvas.clientHeight * dpr;
-}
-window.addEventListener('resize', resizeCanvas);
-
-function drawLine(key, max, color) {
-  const W = canvas.width, H = canvas.height;
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 2 * (window.devicePixelRatio || 1);
-  ctx.beginPath();
-  history.forEach((p, i) => {
-    const x = (i / (HIST_LEN - 1)) * W;
-    const y = H - Math.min(1, p[key] / max) * H;
-    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-  });
-  ctx.stroke();
-}
-
-function drawThreshold(val, max, color) {
-  const W = canvas.width, H = canvas.height;
-  const y = H - Math.min(1, val / max) * H;
-  ctx.strokeStyle = color;
-  ctx.setLineDash([6, 6]);
-  ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
-  ctx.setLineDash([]);
-}
-
-function setBar(f, n, m, val, max, th) {
-  $(f).style.width = Math.min(100, val / max * 100) + '%';
-  $(n).textContent = max > 100 ? Math.round(val) : val.toFixed(1);
-  $(m).style.right = Math.min(100, th / max * 100) + '%';
-}
-
-function loop() {
-  setBar('fV', 'nV', 'mV', latest.v, MAX_V, settings.stab);
-  setBar('fH', 'nH', 'mH', latest.h, MAX_H, settings.stab);
-  setBar('fR', 'nR', 'mR', latest.r, MAX_R, settings.toss);
-
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  drawThreshold(settings.stab, MAX_V, 'rgba(217,139,43,.6)');
-  drawThreshold(settings.toss, MAX_R, 'rgba(108,196,108,.6)');
-  drawLine('v', MAX_V, '#d98b2b');
-  drawLine('h', MAX_H, '#4fa3e0');
-  drawLine('r', MAX_R, '#6cc46c');
-
+// ================= לולאה =================
+function loop(now) {
+  if (state === 'detect') {
+    const s = computeSignal(now);
+    signalSm += (s - signalSm) * 0.2;
+    drawGauge(signalSm);
+    drawBars(signalSm);
+    $('sigTxt').textContent = Math.round(signalSm * 100) + '%';
+    detectorSound(now, signalSm);
+  }
   requestAnimationFrame(loop);
 }
+show('start');
+requestAnimationFrame(loop);
 
-// ===== סליידרים =====
-function bindSlider(id, labelId, key, fmt) {
-  const s = $(id);
-  s.value = settings[key];
-  $(labelId).textContent = fmt(settings[key]);
-  s.addEventListener('input', () => {
-    settings[key] = parseFloat(s.value);
-    $(labelId).textContent = fmt(settings[key]);
-    saveSettings();
-  });
-}
-bindSlider('sStab', 'lStab', 'stab', v => v.toFixed(1));
-bindSlider('sToss', 'lToss', 'toss', v => Math.round(v));
-bindSlider('sGoal', 'lGoal', 'goal', v => v);
-
-function refreshSliders() {
-  $('sStab').value = settings.stab; $('lStab').textContent = settings.stab.toFixed(1);
-  $('sToss').value = settings.toss; $('lToss').textContent = Math.round(settings.toss);
-}
-
-resizeCanvas();
-loop();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
 </html>

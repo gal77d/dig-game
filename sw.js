@@ -1,7 +1,7 @@
 // שומר את המשחק בטלפון כדי שייפתח גם בלי אינטרנט.
 // כשיש אינטרנט תמיד נטענת הגרסה החדשה.
-const CACHE = 'fishing-v1';
-const FILES = ['./fishing.html', './fishing.webmanifest', './icons/fish-180.png', './icons/fish-192.png', './icons/fish-512.png'];
+const CACHE = 'games-v2';
+const FILES = ['./', './index.html', './detector.webmanifest', './icons/detector-180.png', './icons/detector-192.png', './icons/detector-512.png', './fishing.html', './fishing.webmanifest', './icons/fish-180.png', './icons/fish-192.png', './icons/fish-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)));
