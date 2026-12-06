@@ -1,12 +1,12 @@
 {
-  "name": "גלאי מתכות",
-  "short_name": "גלאי מתכות",
+  "name": "ציד ממצאים",
+  "short_name": "ציד ממצאים",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#1d2418",
-  "theme_color": "#1d2418",
+  "background_color": "#14130f",
+  "theme_color": "#14130f",
   "lang": "he",
   "dir": "rtl",
   "icons": [
