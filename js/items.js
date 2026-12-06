@@ -137,10 +137,12 @@ export const FINDS = [
 ];
 export const BY_ID = Object.fromEntries(FINDS.map(f => [f.id, f]));
 
-export function pickFind() {
-  const tot = TIERS.reduce((s, t) => s + RARITY[t].weight, 0);
+export function pickFind(luck = 0) {
+  // luck from a better detector makes the rarer tiers more likely
+  const w = TIERS.map((t, i) => RARITY[t].weight * Math.pow(1 + luck, i));
+  const tot = w.reduce((s, x) => s + x, 0);
   let r = Math.random() * tot, tier = 'junk';
-  for (const t of TIERS) { r -= RARITY[t].weight; if (r <= 0) { tier = t; break; } }
+  for (let i = 0; i < TIERS.length; i++) { r -= w[i]; if (r <= 0) { tier = TIERS[i]; break; } }
   const pool = FINDS.filter(f => f.rar === tier);
   return pool[Math.floor(Math.random() * pool.length)];
 }

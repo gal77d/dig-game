@@ -58,6 +58,47 @@ button{font:inherit;border:none;cursor:pointer}
 .switch.on::after{transform:translateX(20px)}
 .small{padding:8px 14px;color:#f4f1ea;font-weight:600;font-size:14px;border-radius:12px;background:rgba(255,255,255,.1)}
 
+
+/* Hide map buttons while digging or fighting */
+body.busy #side,body.busy #hud{opacity:0;pointer-events:none}
+#side,#hud{transition:opacity .25s}
+
+/* Side buttons */
+#side{position:fixed;right:12px;top:calc(env(safe-area-inset-top) + 64px);z-index:10;display:flex;flex-direction:column;gap:8px}
+#side button{width:52px;height:52px;border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:#f4f1ea;font-size:9px;font-weight:700;letter-spacing:.03em}
+#side svg{width:22px;height:22px}
+
+/* Fight */
+#fight{position:fixed;inset:0;z-index:15;display:none;flex-direction:column;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 12px);touch-action:none;user-select:none}
+#fTop,#fBottom{padding:12px 14px}
+.fname{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-weight:800;font-size:16px}
+#mTier{font-size:11px;font-weight:800;color:#1d1a12;padding:2px 8px;border-radius:6px}
+.hp{position:relative;height:14px;border-radius:7px;background:rgba(255,255,255,.1);overflow:hidden}
+.hp i{display:block;height:100%;border-radius:7px;transition:width .2s}
+#mHp{background:linear-gradient(90deg,#e05252,#ff8a5c)}
+#pHp{background:linear-gradient(90deg,#4caf50,#8fe07a)}
+.hp span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;text-shadow:0 1px 2px #000}
+.you{display:flex;justify-content:space-between;font-weight:800;font-size:14px;margin-bottom:6px}
+#tries{font-size:12px;color:#cfc9bb;letter-spacing:.1em}
+#ringWrap{position:absolute;left:50%;top:69%;width:200px;height:200px;margin:-100px 0 0 -100px;pointer-events:none}
+#ringWrap svg{width:100%;height:100%;overflow:visible}
+#ringTxt{position:absolute;left:0;right:0;top:50%;margin-top:-14px;text-align:center;font-size:22px;font-weight:900;text-shadow:0 2px 8px rgba(0,0,0,.6);opacity:0}
+#ringTxt.pop{animation:pop2 .6s ease-out}
+@keyframes pop2{0%{opacity:1;transform:scale(.7)}30%{opacity:1;transform:scale(1.15)}100%{opacity:0;transform:scale(1) translateY(-20px)}}
+#ringHint{position:absolute;left:0;right:0;bottom:-34px;text-align:center;font-size:13px;color:#e8e3d6;font-weight:700;text-shadow:0 1px 4px rgba(0,0,0,.7)}
+#dodge{position:absolute;top:34%;left:0;right:0;display:none;flex-direction:column;align-items:center;gap:2px;pointer-events:none;animation:pulse .35s infinite alternate}
+#dodge.left{align-items:flex-start;padding-left:30px}
+#dodge.right{align-items:flex-end;padding-right:30px}
+#dArrow{font-size:84px;font-weight:900;color:#fff;text-shadow:0 0 24px #ff5d5d,0 4px 10px rgba(0,0,0,.5);line-height:1}
+#dTxt{font-size:16px;font-weight:900;color:#fff;background:#d64545;padding:4px 10px;border-radius:8px}
+@keyframes pulse{from{transform:scale(1)}to{transform:scale(1.08)}}
+#hurt{position:fixed;inset:0;z-index:16;pointer-events:none;box-shadow:inset 0 0 120px 40px rgba(220,30,30,.0)}
+#hurt.on{animation:hurt .5s ease-out}
+@keyframes hurt{0%{box-shadow:inset 0 0 120px 60px rgba(220,30,30,.75)}100%{box-shadow:inset 0 0 120px 40px rgba(220,30,30,0)}}
+#fEnd{position:absolute;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);display:none;flex-direction:column;gap:6px;padding:20px;z-index:2}
+#fEndTitle{font-size:22px;font-weight:800}
+#fEndText{font-size:14px;color:#cfc9bb;line-height:1.5}
+
 /* Coin icon */
 .coin{display:inline-block;width:.85em;height:.85em;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffe9a3,#e0a82e 55%,#a8761a);margin-right:5px;vertical-align:-.08em;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
 #countInfo{cursor:pointer;font-variant-numeric:tabular-nums}
@@ -159,6 +200,42 @@ button{font:inherit;border:none;cursor:pointer}
   </div>
 </div>
 
+
+<div id="side">
+  <button class="glass" id="forgeBtn" aria-label="Forge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 9h13l5-3v4l-4 3H8"/><path d="M9 13v3H6v3h12v-3h-3v-3"/></svg>Forge</button>
+  <button class="glass" id="bagBtn" aria-label="Materials"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l7 4v6l-7 8-7-8V7z"/><path d="M5 7l7 4 7-4M12 11v10"/></svg>Bag</button>
+  <button class="glass" id="colBtn" aria-label="Collection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>Finds</button>
+</div>
+
+<div id="fight">
+  <div id="fTop" class="glass">
+    <div class="fname"><span id="mName"></span><span id="mTier"></span></div>
+    <div class="hp"><i id="mHp"></i><span id="mHpTxt"></span></div>
+  </div>
+  <div id="dodge"><div id="dArrow">→</div><div id="dTxt">TILT RIGHT</div></div>
+  <div id="ringWrap">
+    <svg viewBox="-100 -100 200 200">
+      <circle r="88" fill="none" stroke="rgba(143,224,122,.35)" stroke-width="20"/>
+      <circle r="80" fill="none" stroke="rgba(143,224,122,.9)" stroke-width="3"/>
+      <circle r="96" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="2"/>
+      <circle id="ringFill" r="0" fill="rgba(255,255,255,.18)" stroke="#fff" stroke-width="3"/>
+    </svg>
+    <div id="ringTxt"></div>
+    <div id="ringHint">Tap when the circle fills the green ring</div>
+  </div>
+  <div id="fBottom" class="glass">
+    <div class="you"><span>You</span><span id="tries"></span></div>
+    <div class="hp"><i id="pHp"></i><span id="pHpTxt"></span></div>
+  </div>
+  <div id="fEnd" class="glass">
+    <div id="fEndTitle"></div>
+    <div id="fEndText"></div>
+    <button class="btn primary" id="fRetry">Try again</button>
+    <button class="btn" id="fGiveUp" style="background:rgba(255,255,255,.08);color:#f4f1ea">Give up</button>
+  </div>
+</div>
+<div id="hurt"></div>
+
 <div id="mini" class="glass">
   <div id="miniHead"><div id="miniTitle">Dig it out!</div><div id="miniTier"></div></div>
   <div id="miniSub">Drag to keep the white line on the green.</div>
@@ -191,7 +268,7 @@ button{font:inherit;border:none;cursor:pointer}
 <script>
 // Always pick up the newest version: check for an updated service worker
 // on every launch and reload once when it takes over.
-window.APP_VERSION = '6';
+window.APP_VERSION = '7';
 document.getElementById('ver').textContent = window.APP_VERSION;
 if ('serviceWorker' in navigator) {
   let reloaded = false;
@@ -199,6 +276,6 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 }
 </script>
-<script type="module" src="js/game.js?v=6"></script>
+<script type="module" src="js/game.js?v=7"></script>
 </body>
 </html>

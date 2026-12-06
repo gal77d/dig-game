@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=6';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=7';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=7';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=7';
 
 // =====================================================================
 // Settings
@@ -28,6 +30,12 @@ const $ = id => document.getElementById(id);
 let collection = [];
 try { collection = JSON.parse(localStorage.getItem('finds') || '[]'); } catch (e) {}
 function saveCollection() { try { localStorage.setItem('finds', JSON.stringify(collection)); } catch (e) {} }
+
+// materials, forged detectors and what is equipped
+let save = { mats: {}, seen: {}, detectors: [], equipped: 'starter' };
+try { Object.assign(save, JSON.parse(localStorage.getItem('relicSave') || '{}')); } catch (e) {}
+function persist() { try { localStorage.setItem('relicSave', JSON.stringify(save)); } catch (e) {} }
+function addMaterial(m, qty) { save.mats[m.idx] = (save.mats[m.idx] || 0) + qty; save.seen[m.idx] = 1; persist(); }
 // older saves had no value: fill it in
 collection.forEach(c => { if (c.value == null && BY_ID[c.id]) c.value = valueOf(BY_ID[c.id], c.muts); if (!c.muts) c.muts = []; });
 const fmt = n => n.toLocaleString('en-US');
@@ -127,7 +135,9 @@ function startGPS() {
 // =====================================================================
 // Compass
 // =====================================================================
+let tilt = 0;                       // phone tilt left/right in degrees (for dodging)
 function onOrientation(e) {
+  if (typeof e.gamma === 'number') tilt = e.gamma;
   let h = null;
   if (typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading;
   else if (e.absolute && typeof e.alpha === 'number') h = (360 - e.alpha) % 360;
@@ -209,7 +219,8 @@ function tweakStyle() {
 function newItem(minD, maxD) {
   const pos = offsetLL(player, minD + Math.random() * (maxD - minD), Math.random() * 360);
   const r = Math.random();
-  if (r < 0.08) return { pos, kind: 'battery' };
+  if (r < 0.06) return { pos, kind: 'battery' };
+  if (r < 0.6) return { pos, kind: 'material' };
   return { pos, kind: 'find' };
 }
 function fillItems(initial) {
@@ -308,7 +319,7 @@ function buildAvatarRoot() {
   blobShadow.position.y = 0.01;
   avatarRoot.add(blobShadow);
 
-  detector = makeDetector();
+  detector = buildDetectorModel(currentDetector());
   avatarRoot.add(detector);
   shovel = makeShovel();
   shovel.visible = false;
@@ -513,6 +524,9 @@ function tick(now) {
 
   if (state === 'search') updateDetector(now);
   updateMinigame(dt, now);
+  updateFight(dt, now);
+  const busy = state !== 'search';
+  if (busy !== tick.busy) { document.body.classList.toggle('busy', busy); tick.busy = busy; }
   updateSpawns(now);
 
   // מיקום רחוק מדי מהמקור: מאפסים כדי לשמור על דיוק
@@ -624,6 +638,8 @@ function poseShovel(dt) {
 
 // ---------- Dig minigame: keep your line on the green ----------
 // The rarer the find, the narrower and faster the green zone.
+const MAT_TO_RAR = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'mythic'];
+let currentMat = null, currentQty = 0;
 const mini = { zone: 0.5, zoneTarget: 0.5, nextMove: 0, mark: 0.5, markTarget: 0.5, prog: 0.3, t: 0, cfg: null, wasIn: false };
 let currentMuts = [];
 let currentValue = 0;
@@ -633,12 +649,19 @@ function startDig(item) {
   activeItem = item;
   digPhase = 0; digAnimating = false;
   // decide now what is down there, so the minigame matches its rarity
+  const det = currentDetector();
+  currentMat = null;
   if (item.kind === 'battery') { currentFind = BATTERY; currentMuts = []; }
-  else { currentFind = pickFind(); currentMuts = rollMutations(); }
-  currentValue = currentFind === BATTERY ? 0 : valueOf(currentFind, currentMuts);
+  else if (item.kind === 'material') {
+    currentMat = rollMaterial(det.luck);
+    currentQty = rollQuantity(currentMat);
+    currentFind = { rar: MAT_TO_RAR[currentMat.tier] };
+    currentMuts = [];
+  } else { currentFind = pickFind(det.luck); currentMuts = rollMutations(); }
+  currentValue = currentFind === BATTERY || currentMat ? 0 : valueOf(currentFind, currentMuts);
   const base = RARITY[currentFind.rar];
   const hard = 1 + currentMuts.length * 0.12;
-  mini.cfg = { zone: base.zone / hard, speed: base.speed * hard, every: base.every / hard, fill: base.fill, drain: base.drain * hard };
+  mini.cfg = { zone: Math.min(0.6, base.zone / hard * (1 + det.zone)), speed: base.speed * hard, every: base.every / hard, fill: base.fill, drain: base.drain * hard };
   mini.zone = mini.zoneTarget = 0.5; mini.mark = mini.markTarget = 0.5;
   mini.prog = 0.3; mini.t = 0; mini.nextMove = 0;
   $('miniZone').style.width = (mini.cfg.zone * 100) + '%';
@@ -684,7 +707,7 @@ function updateMinigame(dt, now) {
   holeMesh.scale.setScalar(0.4 + mini.prog * 0.9);
   moundMesh.scale.set(0.3 + mini.prog * 1.1, 0.2 + mini.prog * 0.65, 0.3 + mini.prog * 1.1);
 
-  if (mini.prog >= 1) { $('mini').style.display = 'none'; startReveal(); }
+  if (mini.prog >= 1) { $('mini').style.display = 'none'; if (currentMat) startFight(); else startReveal(); }
   else if (mini.prog <= 0) lostIt();
 }
 function lostIt() {
@@ -725,7 +748,7 @@ function updateReveal(dt) {
   findMesh.position.y = -0.1 + (1 - Math.pow(1 - k, 3)) * 1.15;
   findMesh.rotation.y += dt * 1.2;
   findLight.intensity = 3 + Math.sin(revealT * 4) * 0.8;
-  if (state === 'reveal' && revealT > 1.5) showFound();
+  if (state === 'reveal' && revealT > 1.5) { if (currentFind && currentFind.materialReveal) showMaterialCard(); else showFound(); }
 }
 function showFound() {
   state = 'found';
@@ -759,6 +782,305 @@ function backToSearch() {
   $('panel').style.display = 'flex';
   if (TEST) $('joy').style.display = 'block';
   map.easeTo({ zoom: BASE_ZOOM, pitch: 62, duration: 900 });
+}
+
+// =====================================================================
+// Monster fight: a monster climbs out of the hole and guards the material.
+// Tap when the circle fills the ring to hit. Tilt the phone away from its swing to dodge.
+// The better the material, the tougher the monster.
+// =====================================================================
+const MONSTER_KIND = { metal: 'Golem', stone: 'Golem', gem: 'Crystalback', crystal: 'Shardling', organic: 'Husk', cosmic: 'Wraith' };
+let fight = null;
+let monster = null;
+let keyTilt = 0, keyTiltUntil = 0;
+
+function startFight() {
+  const m = currentMat, t = m.tier;
+  fight = {
+    mat: m, t,
+    name: `${m.name} ${MONSTER_KIND[m.kind] || 'Golem'}`,
+    mMax: Math.round(50 * Math.pow(1.35, t)), mHp: 0,
+    pMax: 100, pHp: 100,
+    dmg: Math.round(12 * Math.pow(1.3, t)),
+    ringTime: Math.max(0.65, 1.5 - 0.13 * t),
+    gap: Math.max(1.4, 3.0 - 0.25 * t),
+    windup: Math.max(0.5, 1.15 - 0.09 * t),
+    tries: 3,
+    ring: 0, ringCool: 0,
+    phase: 'emerge', phaseT: 0, nextAtk: 0, side: 1, dodged: false,
+    over: false
+  };
+  fight.mHp = fight.mMax;
+  monster = buildMonster(m);
+  monster.position.set(0, -2.2, 0.95);
+  avatarRoot.add(monster);
+  $('mName').textContent = fight.name;
+  $('mTier').textContent = MAT_TIERS[t].label;
+  $('mTier').style.background = MAT_TIERS[t].color;
+  $('fEnd').style.display = 'none';
+  $('dodge').style.display = 'none';
+  updateFightUI();
+  $('fight').style.display = 'flex';
+  state = 'fight';
+  toast(`A ${fight.name} climbs out of the hole!`, 2600);
+  beep(140, 0.5, 0.25, 'sawtooth'); setTimeout(() => beep(110, 0.6, 0.25, 'sawtooth'), 250);
+  vib([200, 80, 200]);
+}
+
+function buildMonster(m) {
+  const g = new THREE.Group();
+  const col = new THREE.Color(m.color);
+  const isGem = m.kind === 'gem' || m.kind === 'crystal';
+  const body = new THREE.MeshStandardMaterial({
+    color: col, flatShading: true,
+    metalness: m.kind === 'metal' || m.kind === 'cosmic' ? 0.75 : 0.1,
+    roughness: isGem ? 0.15 : 0.55,
+    emissive: m.glow ? col.clone().multiplyScalar(0.25) : 0x000000
+  });
+  const dark = new THREE.MeshStandardMaterial({ color: col.clone().multiplyScalar(0.45), flatShading: true, roughness: 0.8, metalness: 0.3 });
+  const eyeC = new THREE.Color(MAT_TIERS[m.tier].color);
+  const eye = new THREE.MeshStandardMaterial({ color: eyeC, emissive: eyeC, emissiveIntensity: 2.2 });
+  const torso = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 0), body); torso.scale.set(1.1, 1.15, 0.8); torso.position.y = 1.05;
+  const head = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), body); head.position.set(0, 1.62, 0.05);
+  const e1 = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), eye); e1.position.set(-0.08, 1.65, 0.24);
+  const e2 = e1.clone(); e2.position.x = 0.08;
+  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.62, 0.22), dark); legL.position.set(-0.2, 0.31, 0);
+  const legR = legL.clone(); legR.position.x = 0.2;
+  const arm = (side) => {
+    const pivot = new THREE.Group(); pivot.position.set(side * 0.55, 1.35, 0);
+    const a = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.75, 0.2), dark); a.position.y = -0.36;
+    const fist = new THREE.Mesh(new THREE.DodecahedronGeometry(0.16, 0), body); fist.position.y = -0.78;
+    pivot.add(a, fist); return pivot;
+  };
+  const armL = arm(-1), armR = arm(1);
+  g.add(torso, head, e1, e2, legL, legR, armL, armR);
+  // crystals on the back for gems; glowing core for rare ones
+  if (isGem || m.tier >= 3) {
+    const cm = new THREE.MeshStandardMaterial({ color: col, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.85, emissive: col.clone().multiplyScalar(0.4) });
+    for (let i = 0; i < 5 + m.tier; i++) {
+      const c = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.35 + Math.random() * 0.25, 5), cm);
+      const a = (i / (5 + m.tier)) * Math.PI - Math.PI / 2;
+      c.position.set(Math.sin(a) * 0.35, 1.25 + Math.cos(a) * 0.25, -0.3);
+      c.rotation.set(-0.6, 0, -a * 0.8);
+      g.add(c);
+    }
+  }
+  if (m.tier >= 4) { const l = new THREE.PointLight(eyeC, 2.5, 3); l.position.set(0, 1.3, 0.6); g.add(l); }
+  const sc = 0.9 + m.tier * 0.12;
+  g.scale.setScalar(sc);
+  g.rotation.y = Math.PI;                        // face the player
+  g.userData = { armL, armR, torso, body, baseScale: sc };
+  return g;
+}
+
+function updateFight(dt, now) {
+  if (state !== 'fight' || !fight || !monster) return;
+  const f = fight;
+  f.phaseT += dt;
+  const u = monster.userData;
+
+  if (f.phase === 'emerge') {
+    // climbs out of the hole, then steps back to fight
+    const k = Math.min(1, f.phaseT / 1.4);
+    monster.position.y = -2.2 + (1 - Math.pow(1 - k, 3)) * 2.2;
+    monster.position.z = 0.95 + Math.max(0, f.phaseT - 1.0) * 1.6;
+    if (f.phaseT > 1.6) { monster.position.set(0, 0, 1.9); f.phase = 'fight'; f.phaseT = 0; f.nextAtk = 1.5; }
+    return;
+  }
+  if (f.phase === 'dead') {
+    const k = Math.min(1, f.phaseT / 0.9);
+    monster.scale.setScalar(u.baseScale * (1 - k));
+    monster.rotation.z = k * 0.8;
+    if (k >= 1) { avatarRoot.remove(monster); monster = null; revealMaterial(); }
+    return;
+  }
+  if (f.phase === 'down' || f.over) return;
+
+  // idle sway
+  monster.position.y = Math.sin(now / 300) * 0.03;
+  u.torso.rotation.y = Math.sin(now / 700) * 0.08;
+
+  // attack ring (paused while the monster winds up)
+  if (f.phase === 'fight') {
+    if (f.ringCool > 0) f.ringCool -= dt;
+    else { f.ring += dt / f.ringTime; if (f.ring > 1.12) { f.ring = 0; f.ringCool = 0.15; } }
+    u.armR.rotation.x = Math.sin(now / 400) * 0.15; u.armL.rotation.x = -Math.sin(now / 400) * 0.15;
+    f.nextAtk -= dt;
+    if (f.nextAtk <= 0) {
+      f.phase = 'windup'; f.phaseT = 0; f.side = Math.random() < 0.5 ? -1 : 1; f.dodged = false;
+      $('dodge').style.display = 'flex';
+      $('dArrow').textContent = f.side > 0 ? '←' : '→';
+      $('dTxt').textContent = f.side > 0 ? 'TILT LEFT' : 'TILT RIGHT';
+      $('dodge').className = f.side > 0 ? 'left' : 'right';
+      beep(220, 0.15, 0.15, 'square');
+    }
+  } else if (f.phase === 'windup') {
+    const k = f.phaseT / f.windup;
+    const arm = f.side > 0 ? u.armR : u.armL;
+    arm.rotation.x = -k * 2.4;                  // raise the arm
+    monster.rotation.y = Math.PI + f.side * k * 0.5;
+    // dodge: tilt the phone the way the arrow points
+    const want = -f.side;
+    const tiltNow = now < keyTiltUntil ? keyTilt * 30 : tilt;
+    if (k > 0.15 && tiltNow * want > 15) f.dodged = true;
+    if (k >= 1) {
+      f.phase = 'strike'; f.phaseT = 0;
+      $('dodge').style.display = 'none';
+      if (f.dodged) {
+        toast('Dodged!', 900); beep(900, 0.08, 0.12, 'triangle');
+        avatar.position.x = (CHARACTER_FACES_BACK ? 1 : -1) * want * 0.5;
+      } else {
+        f.pHp = Math.max(0, f.pHp - f.dmg);
+        hurtFlash(); beep(90, 0.3, 0.3, 'sawtooth'); vib(250);
+      }
+      updateFightUI();
+      if (f.pHp <= 0) playerDown();
+    }
+  } else if (f.phase === 'strike') {
+    const k = Math.min(1, f.phaseT / 0.3);
+    const arm = f.side > 0 ? u.armR : u.armL;
+    arm.rotation.x = -2.4 + k * 3.2;
+    monster.rotation.y = Math.PI + f.side * (0.5 - k * 1.0);
+    if (k >= 1) {
+      f.phase = 'fight'; f.phaseT = 0; f.nextAtk = f.gap * (0.7 + Math.random() * 0.6);
+      monster.rotation.y = Math.PI; arm.rotation.x = 0;
+    }
+  }
+  avatar.position.x *= Math.pow(0.02, dt);       // slide back after a dodge
+  // hit flash fades
+  if (u.flash > 0) { u.flash -= dt; u.body.emissiveIntensity = 1 + u.flash * 12; if (u.flash <= 0) u.body.emissiveIntensity = 1; }
+  drawRing();
+}
+
+function fightTap(e) {
+  if (state !== 'fight' || !fight || fight.phase !== 'fight' || fight.ringCool > 0) return;
+  if (e.target.closest && e.target.closest('#fEnd')) return;
+  const r = fight.ring;
+  if (r > 0.78 && r <= 1.06) {
+    const perfect = r > 0.9;
+    const dmg = perfect ? 34 : 20;
+    fight.mHp = Math.max(0, fight.mHp - dmg);
+    digAnimating = true; digTossed = true; digPhase = 0.5;   // swing the shovel
+    monster.userData.flash = 0.12;
+    if (!monster.userData.body.emissive || monster.userData.body.emissive.getHex() === 0) monster.userData.body.emissive = new THREE.Color(0x331100);
+    monster.position.z += 0.15;
+    beep(perfect ? 1300 : 900, 0.07, 0.2, 'square');
+    showRingText(perfect ? 'PERFECT!' : 'HIT');
+    updateFightUI();
+    if (fight.mHp <= 0) monsterDown();
+  } else {
+    beep(250, 0.08, 0.12, 'square');
+    showRingText('MISS');
+  }
+  fight.ring = 0; fight.ringCool = 0.25;
+}
+function showRingText(t) {
+  const el = $('ringTxt'); el.textContent = t; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+}
+function drawRing() {
+  const r = Math.min(1.12, fight.ring);
+  const c = $('ringFill');
+  c.setAttribute('r', (r * 80).toFixed(1));
+  c.style.opacity = fight.phase === 'fight' && fight.ringCool <= 0 ? 1 : 0.25;
+  c.style.fill = r > 0.9 && r <= 1.06 ? 'rgba(143,224,122,.55)' : r > 0.78 && r <= 1.06 ? 'rgba(233,196,106,.5)' : 'rgba(255,255,255,.18)';
+}
+function updateFightUI() {
+  $('mHp').style.width = (fight.mHp / fight.mMax * 100) + '%';
+  $('pHp').style.width = (fight.pHp / fight.pMax * 100) + '%';
+  $('mHpTxt').textContent = `${fight.mHp}/${fight.mMax}`;
+  $('pHpTxt').textContent = `${fight.pHp}/${fight.pMax}`;
+  $('tries').textContent = `Tries left: ${'●'.repeat(fight.tries)}${'○'.repeat(3 - fight.tries)}`;
+}
+function hurtFlash() { const v = $('hurt'); v.classList.remove('on'); void v.offsetWidth; v.classList.add('on'); }
+
+function monsterDown() {
+  fight.phase = 'dead'; fight.phaseT = 0;
+  $('dodge').style.display = 'none';
+  [392, 523, 659, 784].forEach((f, i) => setTimeout(() => beep(f, 0.18, 0.15, 'triangle'), i * 100));
+  // shards fly off in the material colour
+  for (let i = 0; i < 30; i++) {
+    const m = new THREE.Mesh(dirtGeo, new THREE.MeshStandardMaterial({ color: fight.mat.color, roughness: 0.4, metalness: 0.5, flatShading: true }));
+    m.position.set((Math.random() - 0.5) * 0.6, 0.6 + Math.random() * 1.2, 1.9);
+    m.scale.setScalar(1 + Math.random() * 1.5);
+    m.userData.v = new THREE.Vector3((Math.random() - 0.5) * 3, 1 + Math.random() * 3, (Math.random() - 0.5) * 2);
+    m.userData.life = 1.4;
+    avatarRoot.add(m); dirtParticles.push(m);
+  }
+}
+function playerDown() {
+  fight.tries--;
+  fight.phase = 'down';
+  $('dodge').style.display = 'none';
+  const end = $('fEnd');
+  if (fight.tries > 0) {
+    $('fEndTitle').textContent = 'You got knocked down';
+    $('fEndText').textContent = `${fight.tries} ${fight.tries === 1 ? 'try' : 'tries'} left before the ${fight.name} escapes with the material.`;
+    $('fRetry').style.display = 'block';
+  } else {
+    $('fEndTitle').textContent = 'It got away';
+    $('fEndText').textContent = `The ${fight.name} dug back down with the ${fight.mat.name}.`;
+    $('fRetry').style.display = 'none';
+  }
+  end.style.display = 'flex';
+}
+$('fRetry').addEventListener('click', e => {
+  e.stopPropagation();
+  fight.pHp = fight.pMax; fight.mHp = fight.mMax; fight.phase = 'fight'; fight.phaseT = 0; fight.nextAtk = 1.5; fight.ring = 0;
+  $('fEnd').style.display = 'none'; updateFightUI();
+});
+$('fGiveUp').addEventListener('click', e => { e.stopPropagation(); endFightLost(); });
+function endFightLost() {
+  $('fEnd').style.display = 'none';
+  $('fight').style.display = 'none';
+  if (monster) { avatarRoot.remove(monster); monster = null; }
+  fight = null;
+  if (activeItem) items = items.filter(it => it !== activeItem);
+  toast('The material is gone...', 2200);
+  backToSearch();
+}
+$('fight').addEventListener('pointerdown', fightTap);
+window.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft') { keyTilt = -1; keyTiltUntil = performance.now() + 500; }
+  if (e.key === 'ArrowRight') { keyTilt = 1; keyTiltUntil = performance.now() + 500; }
+  if (e.key === ' ' && state === 'fight') fightTap(e);
+});
+
+// material rises out of the ground after the win
+function revealMaterial() {
+  $('fight').style.display = 'none';
+  state = 'reveal';
+  revealT = 0;
+  const m = fight.mat;
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: m.color, flatShading: true, metalness: m.kind === 'metal' ? 0.85 : 0.15, roughness: m.kind === 'gem' || m.kind === 'crystal' ? 0.08 : 0.45, emissive: m.glow ? new THREE.Color(m.color).multiplyScalar(0.35) : 0x000000, transparent: m.kind === 'crystal', opacity: m.kind === 'crystal' ? 0.85 : 1 });
+  for (let i = 0; i < Math.min(6, 2 + currentQty); i++) {
+    const c = new THREE.Mesh(new THREE.IcosahedronGeometry(0.12 + Math.random() * 0.06, 0), mat);
+    c.position.set((Math.random() - 0.5) * 0.3, Math.random() * 0.2, (Math.random() - 0.5) * 0.3);
+    c.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+    g.add(c);
+  }
+  findMesh = new THREE.Group(); findMesh.add(g);
+  findMesh.position.set(0, -0.1, 0.95);
+  avatarRoot.add(findMesh);
+  findLight = new THREE.PointLight(new THREE.Color(m.color), 3, 3);
+  findLight.position.set(0, 1.4, 0.95);
+  avatarRoot.add(findLight);
+  currentFind = { materialReveal: true };
+}
+function showMaterialCard() {
+  state = 'found';
+  const m = fight.mat;
+  addMaterial(m, currentQty);
+  $('panel').style.display = 'none';
+  $('fRar').textContent = MAT_TIERS[m.tier].label + ' material';
+  $('fRar').style.background = MAT_TIERS[m.tier].color;
+  $('fName').textContent = m.name;
+  $('fPeriod').textContent = `×${currentQty} added to your materials · power ×${m.mult}`;
+  $('fDesc').textContent = m.traits.length ? m.traits.map(t => `${TRAITS[t].label}: ${TRAITS[t].desc}`).join(' · ') : 'Use it in the Forge to build better detectors.';
+  const mu = $('fMuts'); mu.innerHTML = '';
+  $('fValue').innerHTML = `<span class="coin"></span>${fmt(m.value * currentQty)}`;
+  $('found').style.display = 'flex';
+  fight = null;
 }
 
 // ---------- עפר עף ----------
@@ -802,14 +1124,15 @@ function updateDetector(now) {
   $('boost').style.display = boosted ? 'block' : 'none';
   if (boosted) $('boost').textContent = `Battery boost · ${Math.ceil((boostUntil - now) / 1000)}s`;
   const acc = !TEST && gpsAccuracy ? `GPS ±${Math.round(gpsAccuracy)} m` : 'GPS ok';
-  $('zoneInfo').textContent = 'Detecting · ' + acc;
+  $('zoneInfo').textContent = `${currentDetector().range} m detector · ` + acc;
 
   if (!started) { setHint('Tap "Start detecting" to switch on the detector.'); return; }
 
   let best = null, bestD = Infinity;
   for (const it of items) { const d = distM(player, it.pos); if (d < bestD) { bestD = d; best = it; } }
 
-  const range = boosted ? ITEM_RANGE * 1.9 : ITEM_RANGE;
+  const det = currentDetector();
+  const range = boosted ? det.range * 1.9 : det.range;
   let s;
   if (best && bestD < range) {
     const diff = Math.abs(angDiff(bearingDeg(player, best.pos), facing));
@@ -897,6 +1220,17 @@ function closeMenu() { $('menu').style.display = 'none'; }
 
 // ---------- Collection: every item in the game, scrollable ----------
 $('countInfo').addEventListener('click', openCollection);
+$('colBtn').addEventListener('click', openCollection);
+$('forgeBtn').addEventListener('click', openForge);
+$('bagBtn').addEventListener('click', openBag);
+initForge({
+  save, persist, addMaterial, fmt, toast, beep,
+  getCollection: () => collection,
+  setCollection: c => { collection = c; saveCollection(); updateCount(); },
+  findById: id => BY_ID[id],
+  thumb: id => thumb(id, false),
+  onEquip: d => equipDetector(d)
+});
 $('openCol').addEventListener('click', () => { closeMenu(); openCollection(); });
 $('closeCol').addEventListener('click', () => { $('col').style.display = 'none'; });
 let colFilter = 'all';
@@ -1003,5 +1337,15 @@ function toast(t, ms = 2200) {
 })();
 
 // לבדיקות
-window.__game = { get items() { return items; }, get map() { return map; }, get state() { return state; }, get player() { return player; }, set player(p) { player = p; }, startDig, get bones() { return bones; } };
+function equipDetector(d) {
+  if (!avatarRoot) return;
+  const vis = detector.visible;
+  avatarRoot.remove(detector);
+  detector = buildDetectorModel(d);
+  detector.visible = vis;
+  avatarRoot.add(detector);
+  toast(`Equipped: ${d.name}`);
+}
+
+window.__game = { get save() { return save; }, addMaterial, get fight() { return fight; }, get items() { return items; }, get map() { return map; }, get state() { return state; }, get player() { return player; }, set player(p) { player = p; }, startDig, get bones() { return bones; } };
 
