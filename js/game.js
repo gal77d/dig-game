@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=21';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=21';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=21';
-import { Retargeter } from './retarget.js?v=21';
-import { Arena } from './arena.js?v=21';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=21';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=21';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=22';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=22';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=22';
+import { Retargeter } from './retarget.js?v=22';
+import { Arena } from './arena.js?v=22';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=22';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=22';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -39,6 +39,9 @@ function saveCollection() { try { localStorage.setItem('finds', JSON.stringify(c
 let save = { mats: {}, seen: {}, detectors: [], equipped: 'starter' };
 try { Object.assign(save, JSON.parse(localStorage.getItem('relicSave') || '{}')); } catch (e) {}
 function persist() { try { localStorage.setItem('relicSave', JSON.stringify(save)); } catch (e) {} }
+// One-time reset (Dec 2026): everyone goes back to the starter detector.
+// Materials and finds are kept. Runs once per phone.
+if (save.detReset !== 1) { save.detectors = []; save.equipped = 'starter'; save.detReset = 1; persist(); }
 function addMaterial(m, qty) { save.mats[m.idx] = (save.mats[m.idx] || 0) + qty; save.seen[m.idx] = 1; persist(); }
 // older saves had no value: fill it in
 collection.forEach(c => { if (c.value == null && BY_ID[c.id]) c.value = valueOf(BY_ID[c.id], c.muts); if (!c.muts) c.muts = []; });
