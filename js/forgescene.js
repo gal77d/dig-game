@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { makeRockTextures, displace, glowSprite, fbm } from './proc.js?v=20';
+import { makeRockTextures, displace, glowSprite, fbm } from './proc.js?v=21';
 
 // =====================================================================
 // A 3D smithy behind the forging minigames:
