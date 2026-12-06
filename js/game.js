@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=24';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=24';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=24';
-import { Retargeter } from './retarget.js?v=24';
-import { Arena } from './arena.js?v=24';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=24';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=24';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=25';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=25';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=25';
+import { Retargeter } from './retarget.js?v=25';
+import { Arena } from './arena.js?v=25';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=25';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=25';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -890,7 +890,7 @@ function poseShovel(dt) {
 
 // ---------- Dig minigame: keep your line on the green ----------
 // The rarer the find, the narrower and faster the green zone.
-const MAT_TO_RAR = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'mythic'];
+const MAT_TO_RAR = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'mythic', 'mythic', 'mythic', 'mythic'];
 let currentMat = null, currentQty = 0;
 const mini = { zone: 0.5, zoneVel: 0, zoneTarget: 0.5, nextMove: 0, mark: 0.5, markTarget: 0.5, prog: 0.3, t: 0, cfg: null, wasIn: false };
 let currentMuts = [];
@@ -1068,9 +1068,9 @@ async function startFight() {
   fight = {
     mat: m, t,
     name: `${m.name} ${MONSTER_KIND[m.kind] || 'Golem'}`,
-    mMax: Math.round(50 * Math.pow(1.35, t)), mHp: 0,
+    mMax: Math.round(50 * Math.pow(1.32, t)), mHp: 0,
     pMax: 100, pHp: 100,
-    dmg: Math.round(12 * Math.pow(1.3, t)),
+    dmg: Math.round(12 * Math.pow(1.24, t)),
     ringTime: Math.max(0.65, 1.5 - 0.13 * t),
     gap: Math.max(1.4, 3.0 - 0.25 * t),
     windup: Math.max(0.5, 1.15 - 0.09 * t),

@@ -9,8 +9,12 @@ export const MAT_TIERS = [
   { label: 'Epic',      color: '#b57cff' },
   { label: 'Legendary', color: '#f4a261' },
   { label: 'Mythic',    color: '#ff4f81' },
-  { label: 'Divine',    color: '#fff27a' }
+  { label: 'Divine',    color: '#fff27a' },
+  { label: 'Eternal',   color: '#6ff7ff' },
+  { label: 'Transcendent', color: '#ff9dff' },
+  { label: 'Genesis',   color: '#ffffff' }
 ];
+export const MAX_TIER = 9;
 
 // name, tier, colour, base value, base multiplier, kind, optional trait
 const BASES = [
@@ -95,7 +99,7 @@ const VARIANTS = [
   ['Primordial', 6, 0.0002, 5.5, '#ff4f81', 'all']
 ];
 const BASE_WEIGHT = [1.0, 0.4, 0.15, 0.05, 0.012, 0.003, 0.0006];
-const TIER_PENALTY = [1, 1, 0.8, 0.5, 0.3, 0.12, 0.05];   // the top tiers are meant to be very hard to get
+const TIER_PENALTY = [1, 1, 0.8, 0.5, 0.3, 0.12, 0.05, 0.02, 0.008, 0.003];   // the top tiers are meant to be very hard to get
 
 export const TRAITS = {
   reach:   { label: 'Reach',   desc: 'Detector hears further' },
@@ -116,7 +120,7 @@ function mix(a, b, t) {
 export const MATERIALS = [];
 BASES.forEach((b, bi) => {
   VARIANTS.forEach((v, vi) => {
-    const tier = Math.min(6, b[1] + v[1]);
+    const tier = Math.min(MAX_TIER, b[1] + v[1]);
     const traits = [];
     if (b[6]) traits.push(b[6]);
     if (v[5] && !traits.includes(v[5])) traits.push(v[5]);
@@ -128,6 +132,8 @@ BASES.forEach((b, bi) => {
       tier,
       color: v[4] ? mix(b[2], v[4], vi < 3 ? 0.3 : 0.35) : b[2],
       glow: tier >= 4,
+      // the three new top tiers shimmer
+      shimmer: tier >= 7,
       value: Math.max(1, Math.round(b[3] * Math.pow(v[3], 1.6))),
       mult: +(b[4] * v[3]).toFixed(2),
       traits,
@@ -156,16 +162,22 @@ const FIND_MAT_TO_BASE = {
   steel: 'Iron', rust: 'Iron', iron: 'Iron', lead: 'Lead', alu: 'Tin', redalu: 'Tin', clay: 'Clay', inkclay: 'Clay',
   bone: 'Bone', flint: 'Flint', stone: 'Limestone', faience: 'Quartz', blueglass: 'Glass', greenglass: 'Glass', meteor: 'Meteorite Iron'
 };
-const RAR_TO_VARIANT = { junk: '', common: '', uncommon: 'Pure', rare: 'Tempered', epic: 'Ancient', legendary: 'Blessed', mythic: 'Starforged' };
-const MUT_TO_VARIANT = { ancient: 'Ancient', cursed: 'Cursed', crystal: 'Prismatic', radiant: 'Celestial', pristine: 'Polished', shiny: 'Polished' };
+// A melted find gives a material of the same rarity as the find (an Epic find → an Epic material).
+// Only the rarest mutations add one tier. Quantities are small.
+const RAR_TO_TIER = { junk: 0, common: 0, uncommon: 1, rare: 2, epic: 3, legendary: 4, mythic: 5 };
+const MAIN_LINE = ['', 'Pure', 'Ancient', 'Blessed', 'Starforged', 'Celestial', 'Primordial'];   // +0 … +6 tiers
 export function meltResult(find, muts, value) {
   let base = FIND_MAT_TO_BASE[find.mat];
   if (!base) return null;                    // plastic etc. cannot be melted
-  if ((muts || []).includes('gilded')) base = 'Gold';
-  let variant = RAR_TO_VARIANT[find.rar] || '';
-  for (const m of muts || []) if (MUT_TO_VARIANT[m]) variant = MUT_TO_VARIANT[m];
-  const mat = matOf(base, variant) || matOf(base);
-  const qty = Math.max(1, Math.round(1 + Math.log10((value || 1) + 1) * 1.6));
+  muts = muts || [];
+  if (muts.includes('gilded')) base = 'Gold';
+  let target = RAR_TO_TIER[find.rar] ?? 0;
+  if (muts.some(m => m === 'crystal' || m === 'cursed' || m === 'radiant')) target += 1;
+  const baseMat = matOf(base);
+  const bump = Math.max(0, Math.min(MAIN_LINE.length - 1, target - baseMat.tier));
+  const mat = matOf(base, MAIN_LINE[bump]) || baseMat;
+  let qty = Math.max(1, Math.round(1 + Math.log10((value || 1) + 1) * 0.9));
+  if (baseMat.tier > target) qty = 1;         // the metal itself is rarer than the find: just one unit
   return { mat, qty };
 }
 
