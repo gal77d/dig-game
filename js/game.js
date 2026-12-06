@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=22';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=22';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=22';
-import { Retargeter } from './retarget.js?v=22';
-import { Arena } from './arena.js?v=22';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=22';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=22';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=23';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=23';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=23';
+import { Retargeter } from './retarget.js?v=23';
+import { Arena } from './arena.js?v=23';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=23';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=23';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -180,6 +180,7 @@ function initMap() {
   map.on('rotatestart', e => { if (e.originalEvent) setFollow(false); });
 
   map.on('load', () => {
+    mapReadyAt = Date.now();
     if (!OFFLINE) tweakStyle();
     map.addLayer(threeLayer);
     if (located) scanWorld(true);
@@ -274,8 +275,8 @@ function cellItem(reg, cx, cy, tSec) {
   let pos = null;
   for (let tries = 0; tries < 6; tries++) {
     const x = (cx + 0.1 + r() * 0.8) * reg.cell, y = (cy + 0.1 + r() * 0.8) * reg.cell;
-    const p = { lat: y / M_PER_DEG_LAT, lon: x / M_PER_DEG_LON };
-    if (!blocked(p)) { pos = p; break; }
+    const p = placeOnWay({ lat: y / M_PER_DEG_LAT, lon: x / M_PER_DEG_LON }, reg.cell * 0.9);
+    if (p) { pos = p; break; }
   }
   if (!pos) return null;
   // the dense grid only counts inside Herzliya, the normal grid only outside it
@@ -291,6 +292,64 @@ function cellItem(reg, cx, cy, tSec) {
 // kindergartens are public, so finds can be there (even inside the buildings).
 const ALLOWED_CLASSES = ['school', 'university', 'college', 'kindergarten'];
 let blockers = { buildings: [], allowed: [] };
+// Walkable ways from the map: footpaths, tracks, pedestrian streets and small streets.
+// Busy roads (motorways, main roads) and railways are left out.
+const WALK_CLASSES = ['path', 'track', 'minor', 'service', 'pedestrian', 'footway', 'cycleway', 'steps', 'living_street', 'residential'];
+const PATH_BUCKET = 40;
+let paths = new Map(), pathsReady = false, mapReadyAt = Date.now();
+function addSeg(ax, ay, bx, by) {
+  const x0 = Math.floor(Math.min(ax, bx) / PATH_BUCKET), x1 = Math.floor(Math.max(ax, bx) / PATH_BUCKET);
+  const y0 = Math.floor(Math.min(ay, by) / PATH_BUCKET), y1 = Math.floor(Math.max(ay, by) / PATH_BUCKET);
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+    const k = x + ',' + y; let a = paths.get(k); if (!a) paths.set(k, a = []); a.push([ax, ay, bx, by]);
+  }
+}
+function refreshPaths(src) {
+  const feats = map.querySourceFeatures(src, { sourceLayer: 'transportation' });
+  const next = new Map(); const old = paths; paths = next;
+  let n = 0;
+  for (const f of feats) {
+    const pr = f.properties || {};
+    if (!WALK_CLASSES.includes(pr.class) && !WALK_CLASSES.includes(pr.subclass)) continue;
+    if (pr.brunnel === 'tunnel') continue;
+    const g = f.geometry; if (!g) continue;
+    const lines = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
+    for (const L of lines) for (let i = 1; i < L.length; i++) {
+      addSeg(L[i - 1][0] * M_PER_DEG_LON, L[i - 1][1] * M_PER_DEG_LAT, L[i][0] * M_PER_DEG_LON, L[i][1] * M_PER_DEG_LAT); n++;
+    }
+  }
+  if (n === 0 && old.size) paths = old;          // keep what we had if tiles are still loading
+  pathsReady = paths.size > 0;
+}
+// nearest point on a walkable way, within maxD metres (or null)
+function snapToPath(p, maxD) {
+  const x = p.lon * M_PER_DEG_LON, y = p.lat * M_PER_DEG_LAT;
+  const bx = Math.floor(x / PATH_BUCKET), by = Math.floor(y / PATH_BUCKET), r = Math.ceil(maxD / PATH_BUCKET);
+  let best = null, bd = maxD * maxD;
+  const seen = new Set();
+  for (let i = bx - r; i <= bx + r; i++) for (let j = by - r; j <= by + r; j++) {
+    const a = paths.get(i + ',' + j); if (!a) continue;
+    for (const s of a) {
+      if (seen.has(s)) continue; seen.add(s);
+      const [ax, ay, cx, cy] = s, dx = cx - ax, dy = cy - ay, L = dx * dx + dy * dy;
+      const t = L ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)) : 0;
+      const px = ax + dx * t, py = ay + dy * t, d = (px - x) ** 2 + (py - y) ** 2;
+      if (d < bd) { bd = d; best = { lat: py / M_PER_DEG_LAT, lon: px / M_PER_DEG_LON }; }
+    }
+  }
+  return best;
+}
+// where a find may be: on a path when we have map data; never inside a private building
+function placeOnWay(p, maxD) {
+  if (OFFLINE) return blocked(p) ? null : p;
+  if (!pathsReady) {
+    // no path data yet: wait a little; if the map really has none here, fall back to "not in a building"
+    if (Date.now() - mapReadyAt < 12000) return null;
+    return blocked(p) ? null : p;
+  }
+  const q = snapToPath(p, maxD);
+  return q && !blocked(q) ? q : null;
+}
 function polysOf(f) {
   const g = f.geometry;
   if (!g) return [];
@@ -307,6 +366,7 @@ function refreshBlockers() {
   const src = Object.keys(map.getStyle().sources).find(k => map.getStyle().sources[k].type === 'vector');
   if (!src) return;
   try {
+    refreshPaths(src);
     blockers.buildings = map.querySourceFeatures(src, { sourceLayer: 'building' }).flatMap(polysOf);
     blockers.allowed = map.querySourceFeatures(src, { sourceLayer: 'landuse' })
       .filter(f => ALLOWED_CLASSES.includes(f.properties && f.properties.class)).flatMap(polysOf);
@@ -331,7 +391,7 @@ function blocked(p) {
   if (!blockers.buildings.some(b => inPoly(p, b))) return false;
   return !blockers.allowed.some(a => inPoly(p, a));
 }
-window.__blockTest = { inPoly, blocked, setBlockers: b => { blockers = b; } };
+window.__blockTest = { inPoly, blocked, setBlockers: b => { blockers = b; }, snapToPath, addSeg, setReady: v => { pathsReady = v; }, M_PER_DEG_LAT, M_PER_DEG_LON };
 
 // Things you walk past without finding creep towards your path (on your phone).
 let moved = {};
@@ -345,8 +405,8 @@ function pullCloser(it) {
   if (d < p.min) p.min = d;
   // you got fairly close and are now walking away from it: move it 40% of the way towards you
   if (d > p.min + 15) {
-    const np = offsetLL(it.pos, Math.min(d - 12, d * 0.4), bearingDeg(it.pos, player));
-    if (blocked(np)) { delete passing[it.id]; return; }      // would land inside a house: leave it
+    const np = placeOnWay(offsetLL(it.pos, Math.min(d - 12, d * 0.4), bearingDeg(it.pos, player)), 15);
+    if (!np || distM(np, player) >= d) { delete passing[it.id]; return; }   // no path closer to you: leave it
     it.pos = np; moved[it.id] = [np.lat, np.lon];
     delete passing[it.id];
     try { localStorage.setItem('moved', JSON.stringify(moved)); } catch (e) {}
@@ -374,7 +434,7 @@ function scanWorld(force) {
       const it = cellItem(reg, cx, cy, tSec);
       if (!it || dug[it.id]) continue;
       if (keep && keep.id === it.id) { items.push(keep); continue; }
-      if (moved[it.id] && !blocked({ lat: moved[it.id][0], lon: moved[it.id][1] })) it.pos = { lat: moved[it.id][0], lon: moved[it.id][1] };
+      if (moved[it.id]) { const mp = placeOnWay({ lat: moved[it.id][0], lon: moved[it.id][1] }, 3); if (mp) it.pos = mp; }
       items.push(it);
     }
   }
