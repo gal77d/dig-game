@@ -4,57 +4,63 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 // =====================================================================
-// הגדרות
+// Settings
 // =====================================================================
 const PARAMS = new URLSearchParams(location.search);
-const OFFLINE = PARAMS.has('offline');                       // בדיקה בלי אינטרנט למפה
+const OFFLINE = PARAMS.has('offline');                       // blank map, for testing without internet
+const TEST = PARAMS.has('test');                             // dev only: joystick instead of GPS
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
-const TEST_START = { lat: 32.0985, lon: 34.8090 };           // פארק הירקון, למצב בדיקה
-const CHARACTER_URL = 'models/character.glb';                // אפשר להחליף לקובץ .fbx ממיקסמו
-const CHARACTER_FACES_BACK = true;                           // הדמות הזמנית מסתכלת ל־-Z, דמויות ממיקסמו בדרך כלל ל־+Z
-const CHAR_HEIGHT = 1.75;                                    // גובה הדמות במטרים
-const ZONE_RADIUS = 30;                                      // רדיוס אזור חיפוש במטרים
+const DEFAULT_START = { lat: 32.0853, lon: 34.7818 };        // Tel Aviv, until GPS answers
+const CHARACTER_URL = 'models/character.glb';                // can be swapped for a Mixamo .fbx
+const CHARACTER_FACES_BACK = true;                           // placeholder faces -Z; Mixamo characters usually face +Z
+const CHAR_HEIGHT = 1.75;                                    // metres
+const ZONE_RADIUS = 30;                                      // search zone radius, metres
 const ZONES_COUNT = 6;
-const DIG_CYCLES = 7;                                        // כמה חפירות עד שהממצא יוצא
+const DIG_CYCLES = 7;                                        // shovel strokes until the find comes up
 const BASE_ZOOM = 18.6;
+const EVENT_MIN_GAP = 25, EVENT_MAX_GAP = 60;                // seconds between random map events
+const MAX_EVENTS = 4;
 
 const $ = id => document.getElementById(id);
 
 // =====================================================================
-// ממצאים
+// Finds
 // =====================================================================
 const RARITY = {
-  junk:      { label: 'זבל',  color: '#a8a395' },
-  common:    { label: 'נפוץ', color: '#9cc97a' },
-  rare:      { label: 'נדיר', color: '#7fb3e6' },
-  epic:      { label: 'אפי',  color: '#c4a1ff' },
-  legendary: { label: 'אגדי', color: '#f4a261' }
+  junk:      { label: 'Junk',      color: '#a8a395' },
+  common:    { label: 'Common',    color: '#9cc97a' },
+  rare:      { label: 'Rare',      color: '#7fb3e6' },
+  epic:      { label: 'Epic',      color: '#c4a1ff' },
+  legendary: { label: 'Legendary', color: '#f4a261' }
 };
 const FINDS = [
-  { id: 'cap',      name: 'פקק בקבוק',         period: 'המאה ה־20',                           rar: 'junk',      w: 18, desc: 'כל מי שמחפש עם גלאי מוצא הרבה כאלה. זה חלק מהעבודה.' },
-  { id: 'nail',     name: 'מסמר חלוד',         period: 'המאה ה־20',                           rar: 'junk',      w: 14, desc: 'ברזל חלוד שנשאר באדמה. הגלאי לא יודע להבדיל.' },
-  { id: 'prutah',   name: 'פרוטה חשמונאית',    period: 'התקופה החשמונאית, המאה ה־1 לפנה״ס',   rar: 'common',    w: 16, desc: 'מטבע ברונזה קטן מימי מלכי בית חשמונאי.' },
-  { id: 'roman',    name: 'מטבע ברונזה רומי',  period: 'התקופה הרומית',                       rar: 'common',    w: 14, desc: 'מטבעות כאלה נמצאים באתרים רבים בארץ, למשל בקיסריה.' },
-  { id: 'shard',    name: 'שבר כד חרס',        period: 'תקופת הברונזה',                       rar: 'common',    w: 12, desc: 'לפי שברי חרס ארכאולוגים יודעים לתארך שכבות באתר.' },
-  { id: 'lamp',     name: 'נר שמן',            period: 'התקופה הביזנטית',                     rar: 'rare',      w: 8,  desc: 'נר חרס שבו הדליקו שמן זית כדי להאיר את הבית.' },
-  { id: 'arrow',    name: 'ראש חץ מברזל',      period: 'תקופת הברזל',                         rar: 'rare',      w: 7,  desc: 'ראש חץ ששרד אלפי שנים באדמה.' },
-  { id: 'bracelet', name: 'צמיד ברונזה',       period: 'התקופה העות׳מאנית',                   rar: 'rare',      w: 5,  desc: 'תכשיט פשוט מברונזה, עם סימני שחיקה.' },
-  { id: 'solidus',  name: 'סולידוס זהב',       period: 'התקופה הביזנטית',                     rar: 'epic',      w: 4,  desc: 'מטבע זהב של האימפריה הביזנטית. ממצא נדיר מאוד.' },
-  { id: 'seal',     name: 'טבעת חותם מזהב',    period: 'התקופה הרומית',                       rar: 'legendary', w: 2,  desc: 'טבעת שבה חתמו על מסמכים בשעווה. ממצא של פעם בחיים.' }
+  { id: 'cap',      name: 'Bottle Cap',          period: '20th century',                     rar: 'junk',      w: 18, desc: 'Every detectorist digs up plenty of these. It comes with the hobby.' },
+  { id: 'nail',     name: 'Rusty Nail',          period: '20th century',                     rar: 'junk',      w: 14, desc: 'Iron left in the ground. The detector cannot tell it from treasure.' },
+  { id: 'prutah',   name: 'Hasmonean Prutah',    period: 'Hasmonean period, 1st century BCE', rar: 'common',   w: 16, desc: 'A small bronze coin from the days of the Hasmonean kings.' },
+  { id: 'roman',    name: 'Roman Bronze Coin',   period: 'Roman period',                     rar: 'common',    w: 14, desc: 'Coins like this turn up at many sites in Israel, such as Caesarea.' },
+  { id: 'shard',    name: 'Pottery Shard',       period: 'Bronze Age',                       rar: 'common',    w: 12, desc: 'Archaeologists date the layers of a site by its pottery.' },
+  { id: 'lamp',     name: 'Oil Lamp',            period: 'Byzantine period',                 rar: 'rare',      w: 8,  desc: 'A clay lamp that burned olive oil to light a home.' },
+  { id: 'arrow',    name: 'Iron Arrowhead',      period: 'Iron Age',                         rar: 'rare',      w: 7,  desc: 'An arrowhead that survived thousands of years underground.' },
+  { id: 'bracelet', name: 'Bronze Bracelet',     period: 'Ottoman period',                   rar: 'rare',      w: 5,  desc: 'Simple bronze jewellery, worn smooth with use.' },
+  { id: 'solidus',  name: 'Gold Solidus',        period: 'Byzantine period',                 rar: 'epic',      w: 4,  desc: 'A gold coin of the Byzantine Empire. A very rare find.' },
+  { id: 'seal',     name: 'Gold Signet Ring',    period: 'Roman period',                     rar: 'legendary', w: 2,  desc: 'Pressed into wax to seal documents. A once-in-a-lifetime find.' }
 ];
-function pickFind() {
-  const tot = FINDS.reduce((s, f) => s + f.w, 0);
+function pickFind(minRar) {
+  const order = ['junk', 'common', 'rare', 'epic', 'legendary'];
+  const pool = minRar ? FINDS.filter(f => order.indexOf(f.rar) >= order.indexOf(minRar)) : FINDS;
+  const tot = pool.reduce((s, f) => s + f.w, 0);
   let r = Math.random() * tot;
-  for (const f of FINDS) { r -= f.w; if (r <= 0) return f; }
-  return FINDS[0];
+  for (const f of pool) { r -= f.w; if (r <= 0) return f; }
+  return pool[0];
 }
 
 let collection = [];
 try { collection = JSON.parse(localStorage.getItem('finds') || '[]'); } catch (e) {}
 function saveCollection() { try { localStorage.setItem('finds', JSON.stringify(collection)); } catch (e) {} }
+function updateCount() { $('countInfo').textContent = collection.length + (collection.length === 1 ? ' find' : ' finds'); }
 
 // =====================================================================
-// גאוגרפיה
+// Geography
 // =====================================================================
 const R_EARTH = 6371000;
 const toRad = d => d * Math.PI / 180;
@@ -81,76 +87,77 @@ function circlePoly(c, r) {
   for (let i = 0; i <= 64; i++) { const p = offsetLL(c, r, i * 360 / 64); pts.push([p.lon, p.lat]); }
   return pts;
 }
+function compassWord(b) { return ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(b / 45) % 8]; }
 
 // =====================================================================
-// מצב
+// State
 // =====================================================================
-let mode = 'gps';            // gps | test
+const mode = TEST ? 'test' : 'gps';
 let map = null;
-let player = null;           // מיקום מוצג {lat, lon}
-let gpsTarget = null;        // מיקום אחרון מה־GPS
+let player = { ...DEFAULT_START };  // displayed position
+let located = TEST;                 // got a real GPS fix yet?
+let started = false;                // tapped "Start detecting"
+let gpsTarget = null;
 let gpsAccuracy = null;
 let gpsDenied = false;
-let heading = null;          // מצפן
-let facing = 0;              // לאן הדמות פונה (מעלות)
+let heading = null;                 // compass
+let facing = 0;                     // where the character faces (degrees)
 let camBearing = 0;
 let follow = true;
-let speed = 0;               // מטר לשנייה
+let speed = 0;                      // m/s
 let zones = [];
-let state = 'search';        // search | dig | reveal | found
+let events = [];
+let nextEventAt = 0;
+let boostUntil = 0;
+let state = 'search';               // search | dig | reveal | found
 let soundOn = true;
 let signalSm = 0;
 let joy = { x: 0, y: 0, active: false };
 
 // =====================================================================
-// פתיחה
+// Start: straight into the map
 // =====================================================================
-$('countInfo').textContent = 'ממצאים: ' + collection.length;
-$('playBtn').addEventListener('click', () => begin('gps'));
-$('testBtn').addEventListener('click', () => begin('test'));
+updateCount();
+if (TEST) { player = { lat: 32.0985, lon: 34.8090 }; }
+else startGPS();
+initMap();
 
-async function begin(m) {
-  mode = m;
-  $('startErr').textContent = '';
+$('playBtn').addEventListener('click', async () => {
   initAudio();
-  // הרשאת מצפן באייפון
+  // iPhone asks for compass permission only after a tap
   if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
     try {
       const r = await DeviceOrientationEvent.requestPermission();
-      if (r !== 'granted') { $('startErr').textContent = 'צריך לאשר חיישני תנועה כדי שהגלאי יעבוד.'; return; }
-    } catch (e) { $('startErr').textContent = 'שגיאה בהרשאה: ' + e.message; return; }
+      if (r !== 'granted') { $('startErr').textContent = 'Motion & compass access is needed for the detector.'; return; }
+    } catch (e) { $('startErr').textContent = 'Permission error: ' + e.message; return; }
   }
   window.addEventListener('deviceorientationabsolute', onOrientation);
   window.addEventListener('deviceorientation', onOrientation);
   try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (e) {}
+  started = true;
+  $('startCard').style.display = 'none';
+  if (TEST) $('joy').style.display = 'block';
+  nextEventAt = performance.now() + 8000;   // first surprise comes quickly
+});
 
-  $('start').style.display = 'none';
-  $('loading').style.display = 'flex';
-
-  if (mode === 'test') {
-    player = { ...TEST_START };
-    initMap();
-  } else {
-    if (!navigator.geolocation) { failStart('אין GPS בדפדפן הזה'); return; }
-    let started = false;
-    navigator.geolocation.watchPosition(p => {
-      gpsTarget = { lat: p.coords.latitude, lon: p.coords.longitude };
-      gpsAccuracy = p.coords.accuracy;
-      gpsDenied = false;
-      if (!started) { started = true; player = { ...gpsTarget }; initMap(); }
-    }, err => {
-      if (err.code === 1) { gpsDenied = true; if (!started) failStart('צריך לאשר גישה למיקום. אפשר לנסות במצב בדיקה.'); }
-    }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 30000 });
-  }
-}
-function failStart(msg) {
-  $('loading').style.display = 'none';
-  $('start').style.display = 'flex';
-  $('startErr').textContent = msg;
+function startGPS() {
+  if (!navigator.geolocation) { gpsDenied = true; return; }
+  navigator.geolocation.watchPosition(p => {
+    gpsTarget = { lat: p.coords.latitude, lon: p.coords.longitude };
+    gpsAccuracy = p.coords.accuracy;
+    gpsDenied = false;
+    if (!located) {
+      located = true;
+      player = { ...gpsTarget };
+      if (map && map.loaded()) { setOrigin(player); spawnZones(); events.forEach(removeEvent); events = []; }
+    }
+  }, err => {
+    if (err.code === 1) gpsDenied = true;
+  }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 30000 });
 }
 
 // =====================================================================
-// מצפן
+// Compass
 // =====================================================================
 function onOrientation(e) {
   let h = null;
@@ -162,7 +169,7 @@ function onOrientation(e) {
 }
 
 // =====================================================================
-// מפה
+// Map
 // =====================================================================
 function initMap() {
   const style = OFFLINE
@@ -192,11 +199,7 @@ function initMap() {
     if (!OFFLINE) tweakStyle();
     addZoneLayers();
     map.addLayer(threeLayer);
-    spawnZones();
-    $('loading').style.display = 'none';
-    $('hud').style.display = 'flex';
-    $('panel').style.display = 'flex';
-    if (mode === 'test') $('joy').style.display = 'block';
+    if (located) spawnZones();
     requestAnimationFrame(tick);
   });
   map.on('error', e => console.warn('map error', e && e.error));
@@ -204,13 +207,13 @@ function initMap() {
 
 function tweakStyle() {
   const style = map.getStyle();
-  // שמות בעברית
+  // English labels
   for (const l of style.layers) {
     if (l.type === 'symbol' && l.layout && l.layout['text-field']) {
-      try { map.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:he'], ['get', 'name']]); } catch (e) {}
+      try { map.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:en'], ['get', 'name:latin'], ['get', 'name']]); } catch (e) {}
     }
   }
-  // בניינים בתלת־ממד
+  // 3D buildings
   const srcId = Object.keys(style.sources).find(k => style.sources[k].type === 'vector');
   const hasExtrusion = style.layers.some(l => l.type === 'fill-extrusion');
   if (srcId && !hasExtrusion) {
@@ -237,19 +240,20 @@ function tweakStyle() {
 
 function addZoneLayers() {
   map.addSource('zones', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-  map.addLayer({ id: 'zones-fill', type: 'fill', source: 'zones', paint: { 'fill-color': '#e9c46a', 'fill-opacity': 0.16 } });
-  map.addLayer({ id: 'zones-line', type: 'line', source: 'zones', paint: { 'line-color': '#e9c46a', 'line-width': 2.5, 'line-dasharray': [2, 1.5], 'line-opacity': 0.9 } });
+  map.addLayer({ id: 'zones-fill', type: 'fill', source: 'zones', paint: { 'fill-color': ['case', ['get', 'hot'], '#b388ff', '#e9c46a'], 'fill-opacity': 0.16 } });
+  map.addLayer({ id: 'zones-line', type: 'line', source: 'zones', paint: { 'line-color': ['case', ['get', 'hot'], '#b388ff', '#e9c46a'], 'line-width': 2.5, 'line-dasharray': [2, 1.5], 'line-opacity': 0.9 } });
 }
 function updateZoneLayer() {
+  if (!map.getSource('zones')) return;
   const features = zones.filter(z => !z.found).map(z => ({
-    type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [circlePoly(z.center, ZONE_RADIUS)] }
+    type: 'Feature', properties: { hot: !!z.hot }, geometry: { type: 'Polygon', coordinates: [circlePoly(z.center, z.radius || ZONE_RADIUS)] }
   }));
   map.getSource('zones').setData({ type: 'FeatureCollection', features });
 }
 function spawnZones() {
-  zones = [];
+  zones = zones.filter(z => z.hot && !z.found);
   for (let i = 0; i < ZONES_COUNT; i++) {
-    const center = offsetLL(player, (mode === 'test' ? 40 : 70) + Math.random() * (mode === 'test' ? 120 : 230), Math.random() * 360);
+    const center = offsetLL(player, (TEST ? 40 : 70) + Math.random() * (TEST ? 120 : 230), Math.random() * 360);
     const item = offsetLL(center, Math.random() * (ZONE_RADIUS * 0.6), Math.random() * 360);
     zones.push({ center, item, found: false });
   }
@@ -510,9 +514,9 @@ function loadCharacter() {
     avatarRoot.add(avatar);
   };
   if (CHARACTER_URL.toLowerCase().endsWith('.fbx')) {
-    new FBXLoader().load(CHARACTER_URL, obj => done(obj, obj.animations || []), undefined, e => toast('שגיאה בטעינת הדמות'));
+    new FBXLoader().load(CHARACTER_URL, obj => done(obj, obj.animations || []), undefined, e => toast('Could not load the character'));
   } else {
-    new GLTFLoader().load(CHARACTER_URL, gltf => done(gltf.scene, gltf.animations || []), undefined, e => toast('שגיאה בטעינת הדמות'));
+    new GLTFLoader().load(CHARACTER_URL, gltf => done(gltf.scene, gltf.animations || []), undefined, e => toast('Could not load the character'));
   }
 }
 function play(name, fade = 0.3) {
@@ -599,7 +603,7 @@ function tick(now) {
   if (avatar) {
     avatarRoot.position.copy(llToLocal(player));
     const z = map.getZoom();
-    const S = 11 * Math.pow(2, BASE_ZOOM - z);       // הדמות נשארת באותו גודל על המסך
+    const S = 11 * Math.pow(2, BASE_ZOOM - z);       // keeps the character the same size on screen
     avatarRoot.scale.setScalar(S);
     avatarRoot.rotation.y = Math.PI - toRad(facing);
 
@@ -618,6 +622,7 @@ function tick(now) {
   }
 
   if (state === 'search') updateDetector(now);
+  updateEvents(now, dt);
   pulseZones(now);
 
   // מיקום רחוק מדי מהמקור: מאפסים כדי לשמור על דיוק
@@ -762,7 +767,7 @@ function startDig(zone) {
 function startReveal() {
   state = 'reveal';
   revealT = 0;
-  currentFind = pickFind();
+  currentFind = pickFind(activeZone && activeZone.hot ? 'rare' : null);
   findMesh = makeFindMesh(currentFind.id);
   findMesh.position.set(0, -0.1, 0.95);
   avatarRoot.add(findMesh);
@@ -788,7 +793,8 @@ function showFound() {
   const f = currentFind;
   collection.push({ id: f.id, t: Date.now() });
   saveCollection();
-  $('countInfo').textContent = 'ממצאים: ' + collection.length;
+  updateCount();
+  $('panel').style.display = 'none';
   $('fRar').textContent = RARITY[f.rar].label;
   $('fRar').style.background = RARITY[f.rar].color;
   $('fName').textContent = f.name;
@@ -802,10 +808,11 @@ $('nextBtn').addEventListener('click', () => {
   if (findLight) { avatarRoot.remove(findLight); findLight = null; }
   holeMesh.visible = false; moundMesh.visible = false;
   if (activeZone) activeZone.found = true;
-  if (zones.every(z => z.found)) spawnZones(); else updateZoneLayer();
+  activeZone = null;
+  if (zones.filter(z => !z.hot).every(z => z.found)) spawnZones(); else updateZoneLayer();
   state = 'search';
   $('panel').style.display = 'flex';
-  if (mode === 'test') $('joy').style.display = 'block';
+  if (TEST) $('joy').style.display = 'block';
   map.easeTo({ zoom: BASE_ZOOM, pitch: 62, duration: 900 });
 });
 
@@ -841,33 +848,45 @@ function updateParticles(dt) {
 // גלאי: עוצמת אות
 // =====================================================================
 function updateDetector(now) {
+  if (!located) {
+    $('zoneInfo').textContent = gpsDenied ? 'Location is off' : 'Finding your location...';
+    setHint(gpsDenied ? 'Allow location for Safari in Settings › Privacy › Location Services.' : 'Waiting for GPS...');
+    return;
+  }
+  if (!started) { setHint('Tap "Start detecting" to switch on the detector.'); }
   const open = zones.filter(z => !z.found);
   if (!open.length) return;
   let best = null, bestZD = Infinity;
-  for (const z of open) { const d = distM(player, z.center); if (d < bestZD) { bestZD = d; best = z; } }
+  for (const z of open) { const d = distM(player, z.center) - (z.radius || ZONE_RADIUS); if (d < bestZD) { bestZD = d; best = z; } }
 
-  const inZone = bestZD < ZONE_RADIUS + 3;
+  const boosted = now < boostUntil;
+  $('boost').style.display = boosted ? 'block' : 'none';
+  if (boosted) $('boost').textContent = `Detector boosted · ${Math.ceil((boostUntil - now) / 1000)}s`;
+
+  const inZone = bestZD < 3;
   let s = 0;
   if (inZone) {
     const d = distM(player, best.item);
     const diff = Math.abs(angDiff(bearingDeg(player, best.item), facing));
     const dir = Math.pow(Math.max(0, Math.cos(toRad(diff))), 3);
-    const prox = Math.max(0, Math.min(1, 1 - (d - 2) / 38));
+    const range = boosted ? 70 : 38;
+    const prox = Math.max(0, Math.min(1, 1 - (d - 2) / range));
     s = prox * (d < 9 ? 0.8 + 0.2 * dir : 0.3 + 0.7 * dir);
-    const digDist = mode === 'test' ? 3 : 7;
-    if (d < digDist) { setHint('יש כאן משהו! לחץ חפור'); startDig(best); return; }
-    setHint(d < 9 ? 'ממש קרוב. זוז לאט לכיוון הצפצוף' : dir > 0.6 ? 'האות מתחזק בכיוון הזה. התקדם' : 'טאטא לאט ימינה ושמאלה');
-    $('zoneInfo').innerHTML = 'אתה <b>בתוך אזור חיפוש</b>';
+    if (boosted) s = Math.min(1, s * 1.25);
+    const digDist = (TEST ? 3 : 7) + (boosted ? 3 : 0);
+    if (started && d < digDist) { setHint('Something is down there! Tap DIG.'); startDig(best); return; }
+    if (started) setHint(d < 9 ? 'Very close. Move slowly toward the beeping.' : dir > 0.6 ? 'Signal is stronger this way. Keep going.' : 'Sweep slowly left and right.');
+    $('zoneInfo').innerHTML = best.hot ? 'Inside a <b>hot spot</b>' : 'Inside a <b>search zone</b>';
   } else {
     s = 0.02;
-    const acc = mode === 'gps' && gpsAccuracy ? ` · דיוק GPS ${Math.round(gpsAccuracy)} מ׳` : '';
-    $('zoneInfo').innerHTML = `אזור חיפוש קרוב: <b>${Math.round(bestZD - ZONE_RADIUS)} מ׳</b>`;
-    setHint((gpsDenied ? 'אין גישה למיקום' : 'לך לאחד האזורים המסומנים בזהב') + acc);
+    const acc = !TEST && gpsAccuracy ? ` · GPS ±${Math.round(gpsAccuracy)} m` : '';
+    $('zoneInfo').innerHTML = `Nearest zone: <b>${Math.max(0, Math.round(bestZD))} m</b>`;
+    if (started) setHint('Head to one of the gold zones on the map.' + acc);
   }
   signalSm += (s - signalSm) * 0.15;
   $('sigFill').style.width = Math.round(signalSm * 100) + '%';
   $('sigPct').textContent = Math.round(signalSm * 100) + '%';
-  detectorBeep(now, signalSm, inZone);
+  if (started) detectorBeep(now, signalSm, inZone);
 }
 let lastHint = '';
 function setHint(t) { if (t !== lastHint) { $('hint').textContent = t; lastHint = t; } }
@@ -875,6 +894,133 @@ function pulseZones(now) {
   if (!map || !map.getLayer('zones-fill')) return;
   const k = 0.12 + (Math.sin(now / 600) + 1) * 0.05;
   map.setPaintProperty('zones-fill', 'fill-opacity', k);
+}
+
+// =====================================================================
+// Random things that pop up on the map
+// =====================================================================
+const EVENT_TYPES = {
+  coin:    { w: 38, life: 180, label: 'A coin is glinting on the ground',  color: 0xf2c14e },
+  battery: { w: 20, life: 200, label: 'A detector battery pack dropped',   color: 0x6fcf97 },
+  chest:   { w: 14, life: 240, label: 'An old chest appeared',             color: 0xc77dff },
+  hotspot: { w: 28, life: 300, label: 'A hot spot opened up' }
+};
+function pickEventType() {
+  const tot = Object.values(EVENT_TYPES).reduce((s, t) => s + t.w, 0);
+  let r = Math.random() * tot;
+  for (const [k, t] of Object.entries(EVENT_TYPES)) { r -= t.w; if (r <= 0) return k; }
+  return 'coin';
+}
+function spawnEvent(now) {
+  const type = pickEventType();
+  const dist = (TEST ? 25 : 40) + Math.random() * (TEST ? 70 : 120);
+  const brg = Math.random() * 360;
+  const pos = offsetLL(player, dist, brg);
+  const where = `${Math.round(dist)} m ${compassWord(brg)}`;
+  if (type === 'hotspot') {
+    const item = offsetLL(pos, Math.random() * 10, Math.random() * 360);
+    zones.push({ center: pos, item, found: false, hot: true, radius: 22, expires: now + EVENT_TYPES.hotspot.life * 1000 });
+    updateZoneLayer();
+    toast(`${EVENT_TYPES.hotspot.label}, ${where}. Rare finds only!`, 4200);
+  } else {
+    const ev = { type, pos, expires: now + EVENT_TYPES[type].life * 1000, mesh: makeEventMesh(type) };
+    scene.add(ev.mesh);
+    events.push(ev);
+    toast(`${EVENT_TYPES[type].label}, ${where}`, 4000);
+  }
+  beep(660, 0.1, 0.12, 'triangle'); setTimeout(() => beep(990, 0.14, 0.12, 'triangle'), 110);
+  vib([40, 40, 40]);
+}
+function removeEvent(ev) { if (ev.mesh && ev.mesh.parent) ev.mesh.parent.remove(ev.mesh); }
+
+function updateEvents(now, dt) {
+  if (!scene || !located || !started) return;
+  // timed spawns
+  const active = events.length + zones.filter(z => z.hot && !z.found).length;
+  if (now > nextEventAt) {
+    if (active < MAX_EVENTS && state === 'search') spawnEvent(now);
+    nextEventAt = now + (EVENT_MIN_GAP + Math.random() * (EVENT_MAX_GAP - EVENT_MIN_GAP)) * 1000;
+  }
+  // expiry
+  let zonesChanged = false;
+  zones = zones.filter(z => { if (z.hot && !z.found && now > z.expires && z !== activeZone) { zonesChanged = true; return false; } return true; });
+  if (zonesChanged) updateZoneLayer();
+  const S = 11 * Math.pow(2, BASE_ZOOM - map.getZoom());
+  for (let i = events.length - 1; i >= 0; i--) {
+    const ev = events[i];
+    if (now > ev.expires) { removeEvent(ev); events.splice(i, 1); continue; }
+    // place, scale, animate
+    ev.mesh.position.copy(llToLocal(ev.pos));
+    ev.mesh.scale.setScalar(S);
+    const item = ev.mesh.userData.item;
+    item.rotation.y += dt * 1.5;
+    item.position.y = 0.55 + Math.sin(now / 400) * 0.08;
+    const left = (ev.expires - now) / 1000;
+    ev.mesh.userData.beam.material.opacity = (left < 20 ? 0.12 + 0.1 * Math.sin(now / 120) : 0.22);
+    // pick up
+    if (state === 'search' && distM(player, ev.pos) < (TEST ? 5 : 15)) {
+      removeEvent(ev); events.splice(i, 1);
+      collectEvent(ev, now);
+    }
+  }
+}
+function collectEvent(ev, now) {
+  if (ev.type === 'battery') {
+    boostUntil = now + 120000;
+    toast('Detector boosted for 2 minutes: longer range, stronger signal', 3500);
+    beep(520, 0.1, 0.15); setTimeout(() => beep(780, 0.1, 0.15), 100); setTimeout(() => beep(1040, 0.2, 0.15), 200);
+    return;
+  }
+  // a surface coin is always a coin; a chest holds something rare or better
+  const coinPool = FINDS.filter(x => ['prutah', 'roman', 'solidus'].includes(x.id));
+  const f = ev.type === 'chest' ? pickFind('rare') : coinPool[Math.random() < 0.08 ? 2 : Math.random() < 0.5 ? 0 : 1];
+  currentFind = f;
+  activeZone = null;
+  [523, 659, 784, 1046].forEach((fr, i) => setTimeout(() => beep(fr, 0.2, 0.15, 'triangle'), i * 120));
+  vib([80, 50, 80, 50, 250]);
+  showFound();
+}
+
+function makeEventMesh(type) {
+  const g = new THREE.Group();
+  const color = EVENT_TYPES[type].color;
+  // light beam so it can be spotted from far away
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.35, 14, 20, 1, true),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })
+  );
+  beam.position.y = 7;
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.6, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02;
+  let item;
+  if (type === 'coin') {
+    item = makeFindMesh('solidus');
+    item.scale.multiplyScalar(1.4);
+  } else if (type === 'battery') {
+    item = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.34, 0.14), new THREE.MeshStandardMaterial({ color: 0x1f2a22, roughness: 0.5 }));
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.225, 0.1, 0.145), new THREE.MeshStandardMaterial({ color: 0x6fcf97, roughness: 0.4 }));
+    const term = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.04, 12), new THREE.MeshStandardMaterial({ color: 0xbfbfbf, metalness: 1, roughness: 0.3 }));
+    term.position.y = 0.19;
+    item.add(body, band, term);
+  } else {
+    item = new THREE.Group();
+    const wood = new THREE.MeshStandardMaterial({ color: 0x6d4a2c, roughness: 0.85 });
+    const iron = new THREE.MeshStandardMaterial({ color: 0x3a3632, metalness: 0.8, roughness: 0.5 });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.28, 0.32), wood);
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.5, 16, 1, false, 0, Math.PI), wood);
+    lid.rotation.z = Math.PI / 2; lid.position.y = 0.14;
+    const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.3, 0.33), iron); b1.position.x = -0.17;
+    const b2 = b1.clone(); b2.position.x = 0.17;
+    const lock = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 0.02), new THREE.MeshStandardMaterial({ color: 0xc9a227, metalness: 1, roughness: 0.3 }));
+    lock.position.set(0, 0.08, 0.17);
+    item.add(box, lid, b1, b2, lock);
+  }
+  const light = new THREE.PointLight(color, 2, 3);
+  light.position.y = 0.8;
+  g.add(beam, ring, item, light);
+  g.userData = { item, beam };
+  return g;
 }
 
 // =====================================================================
@@ -920,10 +1066,32 @@ function vib(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e)
 // =====================================================================
 // כפתורים
 // =====================================================================
-function setFollow(v) { follow = v; $('followBtn').classList.toggle('on', v); $('followBtn').textContent = v ? 'מצלמה לפי מצפן' : 'מצלמה חופשית'; }
-$('followBtn').addEventListener('click', () => setFollow(!follow));
-$('soundBtn').addEventListener('click', () => { soundOn = !soundOn; $('soundBtn').classList.toggle('on', soundOn); $('soundBtn').textContent = soundOn ? 'צליל' : 'שקט'; });
-$('exitBtn').addEventListener('click', () => location.reload());
+function setFollow(v) { follow = v; $('swFollow').classList.toggle('on', v); }
+$('swFollow').addEventListener('click', () => setFollow(!follow));
+$('swSound').addEventListener('click', () => { soundOn = !soundOn; $('swSound').classList.toggle('on', soundOn); });
+$('respawnBtn').addEventListener('click', () => { if (located && state === 'search') { spawnZones(); toast('New search zones placed around you'); } closeMenu(); });
+$('menuBtn').addEventListener('click', openMenu);
+$('closeMenu').addEventListener('click', closeMenu);
+$('menu').addEventListener('click', e => { if (e.target.id === 'menu') closeMenu(); });
+function openMenu() {
+  const counts = {};
+  collection.forEach(c => counts[c.id] = (counts[c.id] || 0) + 1);
+  const order = ['legendary', 'epic', 'rare', 'common', 'junk'];
+  const owned = FINDS.filter(f => counts[f.id]).sort((a, b) => order.indexOf(a.rar) - order.indexOf(b.rar));
+  const el = $('collection');
+  el.innerHTML = '<h3>Your collection</h3>';
+  if (!owned.length) { el.innerHTML += '<div class="empty">Nothing yet. Go dig something up.</div>'; }
+  owned.forEach(f => {
+    const row = document.createElement('div'); row.className = 'item';
+    const left = document.createElement('span');
+    const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = RARITY[f.rar].label; tag.style.background = RARITY[f.rar].color;
+    left.append(tag, document.createTextNode(f.name));
+    const right = document.createElement('span'); right.textContent = '×' + counts[f.id];
+    row.append(left, right); el.append(row);
+  });
+  $('menu').style.display = 'block';
+}
+function closeMenu() { $('menu').style.display = 'none'; }
 
 function toast(t, ms = 2200) {
   const el = $('toast'); el.textContent = t; el.style.display = 'block';
@@ -958,6 +1126,6 @@ function toast(t, ms = 2200) {
 })();
 
 // לבדיקות
-window.__game = { get map() { return map; }, get state() { return state; }, get zones() { return zones; }, get player() { return player; }, set player(p) { player = p; }, startDig, get bones() { return bones; } };
+window.__game = { spawnEvent, get events() { return events; }, get map() { return map; }, get state() { return state; }, get zones() { return zones; }, get player() { return player; }, set player(p) { player = p; }, startDig, get bones() { return bones; } };
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

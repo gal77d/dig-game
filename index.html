@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="he" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>ציד ממצאים</title>
+<title>Relic Hunter</title>
 <link rel="manifest" href="detector.webmanifest">
 <link rel="apple-touch-icon" href="icons/detector-180.png">
 <link rel="icon" href="icons/detector-192.png">
@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="ציד ממצאים">
+<meta name="apple-mobile-web-app-title" content="Relic Hunter">
 <link rel="stylesheet" href="lib/maplibre-gl.css">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
@@ -20,51 +20,67 @@ html,body{height:100%;background:#14130f;color:#f4f1ea;font-family:-apple-system
 .maplibregl-ctrl-attrib{font-size:9px!important;opacity:.6}
 .glass{background:rgba(20,19,15,.62);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.08);border-radius:18px}
 button{font:inherit;border:none;cursor:pointer}
-
-/* פתיחה */
-#start{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;justify-content:flex-end;padding:0 22px calc(env(safe-area-inset-bottom) + 34px);background:linear-gradient(180deg,rgba(20,19,15,0) 0%,rgba(20,19,15,.6) 40%,#14130f 75%),radial-gradient(ellipse at 50% 20%,#4a4532,#1d1b14 70%)}
-#start h1{font-size:38px;font-weight:800;letter-spacing:-.5px}
-#start .sub{font-size:16px;line-height:1.55;color:#cfc9bb;margin:10px 0 26px;max-width:380px}
-.btn{display:block;width:100%;padding:17px;border-radius:16px;font-size:18px;font-weight:700;margin-top:10px}
+.btn{display:block;width:100%;padding:16px;border-radius:16px;font-size:17px;font-weight:700;margin-top:10px}
 .btn.primary{background:#e9c46a;color:#1d1a12}
-.btn.ghost{background:rgba(255,255,255,.08);color:#f4f1ea}
-#startErr{color:#ff9b8a;font-size:14px;margin-top:12px;min-height:18px}
-#loading{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:#14130f;font-size:17px;color:#cfc9bb}
 
-/* HUD */
-#hud{position:fixed;top:calc(env(safe-area-inset-top) + 10px);left:12px;right:12px;z-index:10;display:none;justify-content:space-between;gap:8px;pointer-events:none}
+/* Top bar */
+#hud{position:fixed;top:calc(env(safe-area-inset-top) + 10px);left:12px;right:12px;z-index:10;display:flex;align-items:center;gap:8px;pointer-events:none}
 #hud .glass{padding:9px 14px;font-size:14px;font-weight:600;pointer-events:auto}
+#zoneInfo{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #zoneInfo b{color:#e9c46a}
+#menuBtn{width:42px;height:42px;padding:0!important;display:flex;align-items:center;justify-content:center;color:#f4f1ea}
+#menuBtn svg{width:22px;height:22px}
 
-#panel{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);z-index:10;display:none;padding:14px 16px;gap:12px;flex-direction:column}
+/* Detector bar */
+#panel{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);z-index:10;padding:12px 16px;display:flex;flex-direction:column;gap:8px}
 #sigRow{display:flex;align-items:center;gap:12px}
-#sigLabel{font-size:13px;color:#cfc9bb;width:42px}
-#sigTrack{flex:1;height:12px;border-radius:6px;background:rgba(255,255,255,.1);overflow:hidden;direction:ltr}
-#sigFill{height:100%;width:0;border-radius:6px;background:linear-gradient(90deg,#6a994e,#e9c46a,#e76f51)}
-#sigPct{width:46px;text-align:left;font-weight:800;font-variant-numeric:tabular-nums}
-#hint{font-size:15px;font-weight:600;min-height:20px}
-#tools{display:flex;gap:8px}
-#tools button{flex:1;padding:11px 8px;border-radius:12px;background:rgba(255,255,255,.09);color:#f4f1ea;font-size:14px;font-weight:600}
-#tools button.on{background:rgba(233,196,106,.25);color:#e9c46a}
+#sigLabel{font-size:12px;color:#cfc9bb;text-transform:uppercase;letter-spacing:.06em}
+#sigTrack{flex:1;height:10px;border-radius:5px;background:rgba(255,255,255,.1);overflow:hidden}
+#sigFill{height:100%;width:0;border-radius:5px;background:linear-gradient(90deg,#6a994e,#e9c46a,#e76f51)}
+#sigPct{width:42px;text-align:right;font-weight:800;font-variant-numeric:tabular-nums}
+#boost{display:none;font-size:12px;font-weight:700;color:#6fcf97}
+#hint{font-size:14px;font-weight:600;color:#e8e3d6;min-height:18px}
 
-#digBtn{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 30px);transform:translateX(-50%);z-index:12;display:none;width:150px;height:150px;border-radius:50%;background:#e9c46a;color:#1d1a12;font-size:22px;font-weight:800;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+/* One tap to start (iPhone needs it for compass + sound) */
+#startCard{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);z-index:40;padding:20px}
+#startCard h1{font-size:26px;font-weight:800}
+#startCard p{font-size:14px;line-height:1.5;color:#cfc9bb;margin-top:6px}
+#startErr{color:#ff9b8a;font-size:13px;margin-top:10px;min-height:16px}
+
+/* Settings sheet */
+#menu{position:fixed;inset:0;z-index:45;display:none;background:rgba(0,0,0,.35)}
+#sheet{position:absolute;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);padding:18px;max-height:78vh;overflow:auto}
+#sheet h2{font-size:20px;font-weight:800;margin-bottom:6px}
+.row{display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid rgba(255,255,255,.07);font-size:15px}
+.switch{width:50px;height:30px;border-radius:15px;background:rgba(255,255,255,.18);position:relative;transition:background .2s;cursor:pointer}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .2s}
+.switch.on{background:#e9c46a}
+.switch.on::after{transform:translateX(20px)}
+.small{padding:8px 14px;color:#f4f1ea;font-weight:600;font-size:14px;border-radius:12px;background:rgba(255,255,255,.1)}
+#collection{margin-top:14px}
+#collection h3{font-size:12px;color:#cfc9bb;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px}
+.item{display:flex;justify-content:space-between;align-items:center;font-size:14px;padding:6px 0}
+.tag{font-size:10px;font-weight:800;padding:2px 7px;border-radius:6px;color:#1d1a12;margin-right:8px;text-transform:uppercase}
+.empty{font-size:14px;color:#a8a395}
+
+/* Dig */
+#digBtn{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 30px);transform:translateX(-50%);z-index:12;display:none;width:150px;height:150px;border-radius:50%;background:#e9c46a;color:#1d1a12;font-size:22px;font-weight:800;letter-spacing:.05em;box-shadow:0 10px 30px rgba(0,0,0,.45)}
 #digBtn:active{transform:translateX(-50%) scale(.95)}
-#digProg{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 195px);transform:translateX(-50%);z-index:12;display:none;width:220px;height:10px;border-radius:5px;background:rgba(0,0,0,.4);overflow:hidden;direction:ltr}
+#digProg{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 195px);transform:translateX(-50%);z-index:12;display:none;width:220px;height:10px;border-radius:5px;background:rgba(0,0,0,.4);overflow:hidden}
 #digFill{height:100%;width:0;background:#e9c46a;transition:width .2s}
 
-/* ג'ויסטיק למצב בדיקה */
-#joy{position:fixed;right:22px;bottom:calc(env(safe-area-inset-bottom) + 190px);z-index:11;width:120px;height:120px;border-radius:50%;display:none;touch-action:none}
+/* Dev joystick (only with ?test) */
+#joy{position:fixed;right:22px;bottom:calc(env(safe-area-inset-bottom) + 150px);z-index:11;width:120px;height:120px;border-radius:50%;display:none;touch-action:none}
 #knob{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;background:rgba(244,241,234,.85)}
 
-/* ממצא */
+/* Find card */
 #found{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);z-index:20;display:none;padding:20px;flex-direction:column;gap:6px}
-#fRar{align-self:flex-start;font-size:12px;font-weight:800;padding:3px 10px;border-radius:8px;color:#1d1a12}
+#fRar{align-self:flex-start;font-size:12px;font-weight:800;padding:3px 10px;border-radius:8px;color:#1d1a12;text-transform:uppercase;letter-spacing:.04em}
 #fName{font-size:24px;font-weight:800}
 #fPeriod{font-size:15px;color:#cfc9bb}
 #fDesc{font-size:14px;color:#cfc9bb;line-height:1.5;margin-top:4px}
-#found .btn{margin-top:14px}
 
-#toast{position:fixed;top:calc(env(safe-area-inset-top) + 64px);left:50%;transform:translateX(-50%);z-index:30;padding:10px 16px;font-size:14px;font-weight:600;display:none;white-space:nowrap}
+#toast{position:fixed;top:calc(env(safe-area-inset-top) + 64px);left:50%;transform:translateX(-50%);z-index:30;padding:10px 16px;font-size:14px;font-weight:600;display:none;width:max-content;max-width:calc(100% - 24px);text-align:center}
 </style>
 <script type="importmap">
 { "imports": { "three": "./lib/three.module.min.js", "three/addons/": "./lib/addons/" } }
@@ -74,36 +90,44 @@ button{font:inherit;border:none;cursor:pointer}
 
 <div id="map"></div>
 
-<div id="start">
-  <h1>ציד ממצאים</h1>
-  <div class="sub">צא לשטח עם גלאי מתכות ומצא ממצאים מכל תקופות ההיסטוריה של ארץ ישראל. אזורי חיפוש מסומנים על המפה. כשמגיעים לאזור, מטאטאים עם הטלפון ומקשיבים לגלאי.</div>
-  <button class="btn primary" id="playBtn">יציאה לשטח</button>
-  <button class="btn ghost" id="testBtn">מצב בדיקה בבית (ג'ויסטיק)</button>
-  <div id="startErr"></div>
-</div>
-<div id="loading">טוען מפה ודמות...</div>
-
 <div id="hud">
-  <div class="glass" id="zoneInfo">מחפש מיקום...</div>
-  <div class="glass" id="countInfo">ממצאים: 0</div>
+  <div class="glass" id="zoneInfo">Finding your location...</div>
+  <div class="glass" id="countInfo">0 finds</div>
+  <button class="glass" id="menuBtn" aria-label="Settings">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+  </button>
 </div>
 
 <div id="panel" class="glass">
   <div id="sigRow">
-    <div id="sigLabel">גלאי</div>
+    <div id="sigLabel">Signal</div>
     <div id="sigTrack"><div id="sigFill"></div></div>
     <div id="sigPct">0%</div>
   </div>
-  <div id="hint"></div>
-  <div id="tools">
-    <button id="followBtn" class="on">מצלמה לפי מצפן</button>
-    <button id="soundBtn" class="on">צליל</button>
-    <button id="exitBtn">יציאה</button>
+  <div id="boost"></div>
+  <div id="hint">Loading map...</div>
+</div>
+
+<div id="startCard" class="glass">
+  <h1>Relic Hunter</h1>
+  <p>Walk to the gold search zones, sweep your phone like a metal detector, and dig up finds from thousands of years of history. Things also pop up on the map from time to time.</p>
+  <button class="btn primary" id="playBtn">Start detecting</button>
+  <div id="startErr"></div>
+</div>
+
+<div id="menu">
+  <div id="sheet" class="glass">
+    <h2>Settings</h2>
+    <div class="row"><span>Camera follows compass</span><div class="switch on" id="swFollow"></div></div>
+    <div class="row"><span>Sound</span><div class="switch on" id="swSound"></div></div>
+    <div class="row"><span>New search zones</span><button class="small" id="respawnBtn">Refresh</button></div>
+    <div id="collection"></div>
+    <button class="btn primary" id="closeMenu">Close</button>
   </div>
 </div>
 
 <div id="digProg"><div id="digFill"></div></div>
-<button id="digBtn">חפור</button>
+<button id="digBtn">DIG</button>
 
 <div id="joy" class="glass"><div id="knob"></div></div>
 
@@ -112,7 +136,7 @@ button{font:inherit;border:none;cursor:pointer}
   <div id="fName"></div>
   <div id="fPeriod"></div>
   <div id="fDesc"></div>
-  <button class="btn primary" id="nextBtn">המשך לחפש</button>
+  <button class="btn primary" id="nextBtn">Keep searching</button>
 </div>
 
 <div id="toast" class="glass"></div>
