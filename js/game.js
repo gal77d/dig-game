@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=26';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=26';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=26';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=26';
-import { Retargeter } from './retarget.js?v=26';
-import { Arena } from './arena.js?v=26';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=26';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=26';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=27';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=27';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=27';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=27';
+import { Retargeter } from './retarget.js?v=27';
+import { Arena } from './arena.js?v=27';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=27';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=27';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -1903,6 +1903,8 @@ function updateStorm(now) {
   if (on) { b.style.display = 'flex'; b.classList.add('live'); $('evTxt').innerHTML = `MUTATION STORM <b>${clock(left)}</b>`; }
   else if (info.next < 10 * 60e3) { b.style.display = 'flex'; b.classList.remove('live'); $('evTxt').innerHTML = `Mutation Storm in <b>${clock(info.next)}</b>`; }
   else b.style.display = 'none';
+  $('ssLbl').textContent = on ? 'LIVE' : 'EVENT IN';
+  $('ssTime').textContent = clock(on ? left : info.next);
   $('stormRow').textContent = on ? `Now! ${clock(left)} left` : `in ${clock(info.next)}`;
   // the big intro, once per storm, when the game is running
   if (on && started && state === 'search') {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { makeRockTextures } from './proc.js?v=26';
-import { buildCoin } from './coins.js?v=26';
+import { makeRockTextures } from './proc.js?v=27';
+import { buildCoin } from './coins.js?v=27';
 
 // =====================================================================
 // Rarity tiers: how often they show up, and how hard the dig minigame is

@@ -179,6 +179,11 @@ body.busy #side,body.busy #hud{opacity:0;pointer-events:none}
 #fight.bossFight #fTop{box-shadow:0 0 0 2px #ff3030,0 0 30px -6px #ff3030}
 #fight.bossFight #mHp{background:linear-gradient(90deg,#8a0f1f,#ff3030,#ff8a5c)}
 
+#stormSide{width:52px;padding:6px 0;border-radius:16px;display:flex;flex-direction:column;align-items:center;gap:1px;font-size:9px;font-weight:800;color:#d9b8ff;text-align:center}
+#stormSide span{font-size:16px;line-height:1}
+#stormSide small{font-size:8px;letter-spacing:.05em}
+#stormSide b{font-size:11px;color:#fff;font-variant-numeric:tabular-nums}
+body.storm #stormSide{background:linear-gradient(180deg,#5b1aa8,#c2187a);border-color:rgba(255,255,255,.35);box-shadow:0 0 18px -4px #c04cff}
 /* World boss pill */
 #bossPill{position:fixed;left:12px;top:calc(env(safe-area-inset-top) + 64px);z-index:10;display:none;align-items:center;gap:8px;padding:8px 12px;font-size:13px;font-weight:800;color:#ffd0d0;border-color:rgba(255,60,60,.5)!important;box-shadow:0 0 20px -6px #ff3030;max-width:calc(100% - 90px)}
 #bossArrow{display:inline-block;font-size:16px;color:#ff5050;transition:transform .3s}
@@ -285,6 +290,7 @@ body.storm #stormGlow{display:block}
   <button class="glass" id="forgeBtn" aria-label="Forge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 9h13l5-3v4l-4 3H8"/><path d="M9 13v3H6v3h12v-3h-3v-3"/></svg>Forge</button>
   <button class="glass" id="bagBtn" aria-label="Materials"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l7 4v6l-7 8-7-8V7z"/><path d="M5 7l7 4 7-4M12 11v10"/></svg>Bag</button>
   <button class="glass" id="colBtn" aria-label="Collection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>Finds</button>
+  <div class="glass" id="stormSide"><span>⚡</span><small id="ssLbl">EVENT</small><b id="ssTime"></b></div>
 </div>
 
 <div id="fight">
@@ -351,7 +357,7 @@ body.storm #stormGlow{display:block}
 <script>
 // Always pick up the newest version: check for an updated service worker
 // on every launch and reload once when it takes over.
-window.APP_VERSION = '26';
+window.APP_VERSION = '27';
 document.getElementById('ver').textContent = window.APP_VERSION;
 if ('serviceWorker' in navigator) {
   let reloaded = false;
@@ -359,6 +365,6 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 }
 </script>
-<script type="module" src="js/game.js?v=26"></script>
+<script type="module" src="js/game.js?v=27"></script>
 </body>
 </html>
