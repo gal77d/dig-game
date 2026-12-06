@@ -110,7 +110,7 @@ button{font:inherit;border:none;cursor:pointer}
 
 <div id="startCard" class="glass">
   <h1>Relic Hunter</h1>
-  <p>Walk to the gold search zones, sweep your phone like a metal detector, and dig up finds from thousands of years of history. Things also pop up on the map from time to time.</p>
+  <p>Nothing is marked on the map. Finds from thousands of years of history are buried all around you, and more keep turning up. Walk, sweep your phone like a metal detector, and dig when it screams.</p>
   <button class="btn primary" id="playBtn">Start detecting</button>
   <div id="startErr"></div>
 </div>
@@ -120,7 +120,8 @@ button{font:inherit;border:none;cursor:pointer}
     <h2>Settings</h2>
     <div class="row"><span>Camera follows compass</span><div class="switch on" id="swFollow"></div></div>
     <div class="row"><span>Sound</span><div class="switch on" id="swSound"></div></div>
-    <div class="row"><span>New search zones</span><button class="small" id="respawnBtn">Refresh</button></div>
+    <div class="row"><span>Rebury everything around me</span><button class="small" id="respawnBtn">Reshuffle</button></div>
+    <div class="row"><span>Version</span><span id="ver" style="color:#a8a395"></span></div>
     <div id="collection"></div>
     <button class="btn primary" id="closeMenu">Close</button>
   </div>
@@ -142,6 +143,17 @@ button{font:inherit;border:none;cursor:pointer}
 <div id="toast" class="glass"></div>
 
 <script src="lib/maplibre-gl.js"></script>
-<script type="module" src="js/game.js"></script>
+<script>
+// Always pick up the newest version: check for an updated service worker
+// on every launch and reload once when it takes over.
+window.APP_VERSION = '5';
+document.getElementById('ver').textContent = window.APP_VERSION;
+if ('serviceWorker' in navigator) {
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+}
+</script>
+<script type="module" src="js/game.js?v=5"></script>
 </body>
 </html>

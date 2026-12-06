@@ -14,12 +14,11 @@ const DEFAULT_START = { lat: 32.0853, lon: 34.7818 };        // Tel Aviv, until 
 const CHARACTER_URL = 'models/character.glb';                // can be swapped for a Mixamo .fbx
 const CHARACTER_FACES_BACK = true;                           // placeholder faces -Z; Mixamo characters usually face +Z
 const CHAR_HEIGHT = 1.75;                                    // metres
-const ZONE_RADIUS = 30;                                      // search zone radius, metres
-const ZONES_COUNT = 6;
+const ITEMS_TARGET = 45;                                      // how many hidden things stay around you
+const ITEM_RANGE = 26;                                       // detector hears an item from this far (metres)
 const DIG_CYCLES = 7;                                        // shovel strokes until the find comes up
 const BASE_ZOOM = 18.6;
-const EVENT_MIN_GAP = 25, EVENT_MAX_GAP = 60;                // seconds between random map events
-const MAX_EVENTS = 4;
+const SPAWN_MIN_GAP = 15, SPAWN_MAX_GAP = 35;                // seconds between new hidden things appearing
 
 const $ = id => document.getElementById(id);
 
@@ -82,12 +81,6 @@ function offsetLL(p, meters, brg) {
   return { lat: toDeg(la2), lon: toDeg(lo2) };
 }
 const angDiff = (a, b) => ((a - b + 540) % 360) - 180;
-function circlePoly(c, r) {
-  const pts = [];
-  for (let i = 0; i <= 64; i++) { const p = offsetLL(c, r, i * 360 / 64); pts.push([p.lon, p.lat]); }
-  return pts;
-}
-function compassWord(b) { return ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(b / 45) % 8]; }
 
 // =====================================================================
 // State
@@ -105,9 +98,8 @@ let facing = 0;                     // where the character faces (degrees)
 let camBearing = 0;
 let follow = true;
 let speed = 0;                      // m/s
-let zones = [];
-let events = [];
-let nextEventAt = 0;
+let items = [];                     // hidden buried things: {pos, kind: 'find'|'battery', minRar}
+let nextSpawnAt = 0;
 let boostUntil = 0;
 let state = 'search';               // search | dig | reveal | found
 let soundOn = true;
@@ -137,7 +129,7 @@ $('playBtn').addEventListener('click', async () => {
   started = true;
   $('startCard').style.display = 'none';
   if (TEST) $('joy').style.display = 'block';
-  nextEventAt = performance.now() + 8000;   // first surprise comes quickly
+  nextSpawnAt = performance.now() + 15000;
 });
 
 function startGPS() {
@@ -149,7 +141,7 @@ function startGPS() {
     if (!located) {
       located = true;
       player = { ...gpsTarget };
-      if (map && map.loaded()) { setOrigin(player); spawnZones(); events.forEach(removeEvent); events = []; }
+      if (map && map.loaded()) { setOrigin(player); items = []; fillItems(true); }
     }
   }, err => {
     if (err.code === 1) gpsDenied = true;
@@ -197,9 +189,8 @@ function initMap() {
 
   map.on('load', () => {
     if (!OFFLINE) tweakStyle();
-    addZoneLayers();
     map.addLayer(threeLayer);
-    if (located) spawnZones();
+    if (located) fillItems(true);
     requestAnimationFrame(tick);
   });
   map.on('error', e => console.warn('map error', e && e.error));
@@ -238,26 +229,18 @@ function tweakStyle() {
   }
 }
 
-function addZoneLayers() {
-  map.addSource('zones', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-  map.addLayer({ id: 'zones-fill', type: 'fill', source: 'zones', paint: { 'fill-color': ['case', ['get', 'hot'], '#b388ff', '#e9c46a'], 'fill-opacity': 0.16 } });
-  map.addLayer({ id: 'zones-line', type: 'line', source: 'zones', paint: { 'line-color': ['case', ['get', 'hot'], '#b388ff', '#e9c46a'], 'line-width': 2.5, 'line-dasharray': [2, 1.5], 'line-opacity': 0.9 } });
+// Hidden items: nothing is shown on the map. Only the detector knows.
+function newItem(minD, maxD) {
+  const pos = offsetLL(player, minD + Math.random() * (maxD - minD), Math.random() * 360);
+  const r = Math.random();
+  if (r < 0.08) return { pos, kind: 'battery' };
+  return { pos, kind: 'find', minRar: r < 0.2 ? 'rare' : null };
 }
-function updateZoneLayer() {
-  if (!map.getSource('zones')) return;
-  const features = zones.filter(z => !z.found).map(z => ({
-    type: 'Feature', properties: { hot: !!z.hot }, geometry: { type: 'Polygon', coordinates: [circlePoly(z.center, z.radius || ZONE_RADIUS)] }
-  }));
-  map.getSource('zones').setData({ type: 'FeatureCollection', features });
-}
-function spawnZones() {
-  zones = zones.filter(z => z.hot && !z.found);
-  for (let i = 0; i < ZONES_COUNT; i++) {
-    const center = offsetLL(player, (TEST ? 40 : 70) + Math.random() * (TEST ? 120 : 230), Math.random() * 360);
-    const item = offsetLL(center, Math.random() * (ZONE_RADIUS * 0.6), Math.random() * 360);
-    zones.push({ center, item, found: false });
-  }
-  updateZoneLayer();
+function fillItems(initial) {
+  // drop the ones you walked far away from, keep the area stocked
+  items = items.filter(it => distM(player, it.pos) < 450);
+  let need = ITEMS_TARGET - items.length;
+  while (need-- > 0) items.push(initial ? newItem(12, 260) : newItem(60, 300));
 }
 
 // =====================================================================
@@ -472,6 +455,13 @@ function makeFindMesh(id) {
       const m = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.008, 12, 48, Math.PI * 1.8), patina);
       g.add(m); break;
     }
+    case 'battery': {
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.34, 0.14), new THREE.MeshStandardMaterial({ color: 0x1f2a22, roughness: 0.5 }));
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.225, 0.1, 0.145), new THREE.MeshStandardMaterial({ color: 0x6fcf97, roughness: 0.4 }));
+      const term = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.04, 12), new THREE.MeshStandardMaterial({ color: 0xbfbfbf, metalness: 1, roughness: 0.3 }));
+      term.position.y = 0.19;
+      g.add(body, band, term); break;
+    }
     case 'seal': {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.005, 12, 40), gold);
       const top = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.008, 24), gold);
@@ -590,7 +580,7 @@ function placeTool(tool, fromW, toW) {
 let lastT = performance.now();
 let sweepT = 0;
 let digPhase = 0, digCount = 0, digAnimating = false, digTossed = false;
-let revealT = 0, currentFind = null, activeZone = null;
+let revealT = 0, currentFind = null, activeItem = null;
 let lastPos = null;
 
 function tick(now) {
@@ -622,8 +612,7 @@ function tick(now) {
   }
 
   if (state === 'search') updateDetector(now);
-  updateEvents(now, dt);
-  pulseZones(now);
+  updateSpawns(now);
 
   // מיקום רחוק מדי מהמקור: מאפסים כדי לשמור על דיוק
   if (origin && distM(origin, player) > 1500) setOrigin(player);
@@ -747,9 +736,9 @@ function afterDigCycle() {
   moundMesh.scale.set(0.4 + k, 0.25 + k * 0.6, 0.4 + k);
   if (digCount >= DIG_CYCLES) startReveal();
 }
-function startDig(zone) {
+function startDig(item) {
   state = 'dig';
-  activeZone = zone;
+  activeItem = item;
   digCount = 0; digPhase = 0; digAnimating = false;
   // הבור והערמה לפני הדמות (הדמות לא מסתובבת בזמן החפירה)
   holeMesh.position.set(0, 0.012, 0.95);
@@ -767,7 +756,12 @@ function startDig(zone) {
 function startReveal() {
   state = 'reveal';
   revealT = 0;
-  currentFind = pickFind(activeZone && activeZone.hot ? 'rare' : null);
+  if (activeItem && activeItem.kind === 'battery') {
+    currentFind = BATTERY;
+    boostUntil = performance.now() + 120000 + 2500;
+  } else {
+    currentFind = pickFind(activeItem && activeItem.minRar);
+  }
   findMesh = makeFindMesh(currentFind.id);
   findMesh.position.set(0, -0.1, 0.95);
   avatarRoot.add(findMesh);
@@ -791,8 +785,7 @@ function updateReveal(dt) {
 function showFound() {
   state = 'found';
   const f = currentFind;
-  collection.push({ id: f.id, t: Date.now() });
-  saveCollection();
+  if (f !== BATTERY) { collection.push({ id: f.id, t: Date.now() }); saveCollection(); }
   updateCount();
   $('panel').style.display = 'none';
   $('fRar').textContent = RARITY[f.rar].label;
@@ -807,9 +800,9 @@ $('nextBtn').addEventListener('click', () => {
   if (findMesh) { avatarRoot.remove(findMesh); findMesh = null; }
   if (findLight) { avatarRoot.remove(findLight); findLight = null; }
   holeMesh.visible = false; moundMesh.visible = false;
-  if (activeZone) activeZone.found = true;
-  activeZone = null;
-  if (zones.filter(z => !z.hot).every(z => z.found)) spawnZones(); else updateZoneLayer();
+  if (activeItem) items = items.filter(it => it !== activeItem);
+  activeItem = null;
+  fillItems(false);
   state = 'search';
   $('panel').style.display = 'flex';
   if (TEST) $('joy').style.display = 'block';
@@ -853,174 +846,48 @@ function updateDetector(now) {
     setHint(gpsDenied ? 'Allow location for Safari in Settings › Privacy › Location Services.' : 'Waiting for GPS...');
     return;
   }
-  if (!started) { setHint('Tap "Start detecting" to switch on the detector.'); }
-  const open = zones.filter(z => !z.found);
-  if (!open.length) return;
-  let best = null, bestZD = Infinity;
-  for (const z of open) { const d = distM(player, z.center) - (z.radius || ZONE_RADIUS); if (d < bestZD) { bestZD = d; best = z; } }
-
   const boosted = now < boostUntil;
   $('boost').style.display = boosted ? 'block' : 'none';
-  if (boosted) $('boost').textContent = `Detector boosted · ${Math.ceil((boostUntil - now) / 1000)}s`;
+  if (boosted) $('boost').textContent = `Battery boost · ${Math.ceil((boostUntil - now) / 1000)}s`;
+  const acc = !TEST && gpsAccuracy ? `GPS ±${Math.round(gpsAccuracy)} m` : 'GPS ok';
+  $('zoneInfo').textContent = 'Detecting · ' + acc;
 
-  const inZone = bestZD < 3;
-  let s = 0;
-  if (inZone) {
-    const d = distM(player, best.item);
-    const diff = Math.abs(angDiff(bearingDeg(player, best.item), facing));
+  if (!started) { setHint('Tap "Start detecting" to switch on the detector.'); return; }
+
+  let best = null, bestD = Infinity;
+  for (const it of items) { const d = distM(player, it.pos); if (d < bestD) { bestD = d; best = it; } }
+
+  const range = boosted ? ITEM_RANGE * 1.9 : ITEM_RANGE;
+  let s;
+  if (best && bestD < range) {
+    const diff = Math.abs(angDiff(bearingDeg(player, best.pos), facing));
     const dir = Math.pow(Math.max(0, Math.cos(toRad(diff))), 3);
-    const range = boosted ? 70 : 38;
-    const prox = Math.max(0, Math.min(1, 1 - (d - 2) / range));
-    s = prox * (d < 9 ? 0.8 + 0.2 * dir : 0.3 + 0.7 * dir);
-    if (boosted) s = Math.min(1, s * 1.25);
-    const digDist = (TEST ? 3 : 7) + (boosted ? 3 : 0);
-    if (started && d < digDist) { setHint('Something is down there! Tap DIG.'); startDig(best); return; }
-    if (started) setHint(d < 9 ? 'Very close. Move slowly toward the beeping.' : dir > 0.6 ? 'Signal is stronger this way. Keep going.' : 'Sweep slowly left and right.');
-    $('zoneInfo').innerHTML = best.hot ? 'Inside a <b>hot spot</b>' : 'Inside a <b>search zone</b>';
+    const prox = Math.max(0, Math.min(1, 1 - (bestD - 2) / range));
+    s = prox * (bestD < 9 ? 0.8 + 0.2 * dir : 0.3 + 0.7 * dir);
+    const digDist = (TEST ? 3 : 7) + (boosted ? 2 : 0);
+    if (bestD < digDist) { setHint('Something is down there! Tap DIG.'); startDig(best); return; }
+    setHint(s > 0.55 ? 'Strong signal. Move slowly toward the beeping.' : dir > 0.6 ? 'Getting a signal this way. Keep going.' : 'Faint signal nearby. Sweep left and right.');
   } else {
-    s = 0.02;
-    const acc = !TEST && gpsAccuracy ? ` · GPS ±${Math.round(gpsAccuracy)} m` : '';
-    $('zoneInfo').innerHTML = `Nearest zone: <b>${Math.max(0, Math.round(bestZD))} m</b>`;
-    if (started) setHint('Head to one of the gold zones on the map.' + acc);
+    s = 0.02 + Math.random() * 0.03;                    // background noise
+    setHint('Walk and sweep. Things are buried all around you.');
   }
   signalSm += (s - signalSm) * 0.15;
   $('sigFill').style.width = Math.round(signalSm * 100) + '%';
   $('sigPct').textContent = Math.round(signalSm * 100) + '%';
-  if (started) detectorBeep(now, signalSm, inZone);
+  detectorBeep(now, signalSm, signalSm > 0.08);
 }
 let lastHint = '';
 function setHint(t) { if (t !== lastHint) { $('hint').textContent = t; lastHint = t; } }
-function pulseZones(now) {
-  if (!map || !map.getLayer('zones-fill')) return;
-  const k = 0.12 + (Math.sin(now / 600) + 1) * 0.05;
-  map.setPaintProperty('zones-fill', 'fill-opacity', k);
-}
-
 // =====================================================================
-// Random things that pop up on the map
+// New hidden things keep appearing over time (silently)
 // =====================================================================
-const EVENT_TYPES = {
-  coin:    { w: 38, life: 180, label: 'A coin is glinting on the ground',  color: 0xf2c14e },
-  battery: { w: 20, life: 200, label: 'A detector battery pack dropped',   color: 0x6fcf97 },
-  chest:   { w: 14, life: 240, label: 'An old chest appeared',             color: 0xc77dff },
-  hotspot: { w: 28, life: 300, label: 'A hot spot opened up' }
-};
-function pickEventType() {
-  const tot = Object.values(EVENT_TYPES).reduce((s, t) => s + t.w, 0);
-  let r = Math.random() * tot;
-  for (const [k, t] of Object.entries(EVENT_TYPES)) { r -= t.w; if (r <= 0) return k; }
-  return 'coin';
-}
-function spawnEvent(now) {
-  const type = pickEventType();
-  const dist = (TEST ? 25 : 40) + Math.random() * (TEST ? 70 : 120);
-  const brg = Math.random() * 360;
-  const pos = offsetLL(player, dist, brg);
-  const where = `${Math.round(dist)} m ${compassWord(brg)}`;
-  if (type === 'hotspot') {
-    const item = offsetLL(pos, Math.random() * 10, Math.random() * 360);
-    zones.push({ center: pos, item, found: false, hot: true, radius: 22, expires: now + EVENT_TYPES.hotspot.life * 1000 });
-    updateZoneLayer();
-    toast(`${EVENT_TYPES.hotspot.label}, ${where}. Rare finds only!`, 4200);
-  } else {
-    const ev = { type, pos, expires: now + EVENT_TYPES[type].life * 1000, mesh: makeEventMesh(type) };
-    scene.add(ev.mesh);
-    events.push(ev);
-    toast(`${EVENT_TYPES[type].label}, ${where}`, 4000);
-  }
-  beep(660, 0.1, 0.12, 'triangle'); setTimeout(() => beep(990, 0.14, 0.12, 'triangle'), 110);
-  vib([40, 40, 40]);
-}
-function removeEvent(ev) { if (ev.mesh && ev.mesh.parent) ev.mesh.parent.remove(ev.mesh); }
-
-function updateEvents(now, dt) {
-  if (!scene || !located || !started) return;
-  // timed spawns
-  const active = events.length + zones.filter(z => z.hot && !z.found).length;
-  if (now > nextEventAt) {
-    if (active < MAX_EVENTS && state === 'search') spawnEvent(now);
-    nextEventAt = now + (EVENT_MIN_GAP + Math.random() * (EVENT_MAX_GAP - EVENT_MIN_GAP)) * 1000;
-  }
-  // expiry
-  let zonesChanged = false;
-  zones = zones.filter(z => { if (z.hot && !z.found && now > z.expires && z !== activeZone) { zonesChanged = true; return false; } return true; });
-  if (zonesChanged) updateZoneLayer();
-  const S = 11 * Math.pow(2, BASE_ZOOM - map.getZoom());
-  for (let i = events.length - 1; i >= 0; i--) {
-    const ev = events[i];
-    if (now > ev.expires) { removeEvent(ev); events.splice(i, 1); continue; }
-    // place, scale, animate
-    ev.mesh.position.copy(llToLocal(ev.pos));
-    ev.mesh.scale.setScalar(S);
-    const item = ev.mesh.userData.item;
-    item.rotation.y += dt * 1.5;
-    item.position.y = 0.55 + Math.sin(now / 400) * 0.08;
-    const left = (ev.expires - now) / 1000;
-    ev.mesh.userData.beam.material.opacity = (left < 20 ? 0.12 + 0.1 * Math.sin(now / 120) : 0.22);
-    // pick up
-    if (state === 'search' && distM(player, ev.pos) < (TEST ? 5 : 15)) {
-      removeEvent(ev); events.splice(i, 1);
-      collectEvent(ev, now);
-    }
-  }
-}
-function collectEvent(ev, now) {
-  if (ev.type === 'battery') {
-    boostUntil = now + 120000;
-    toast('Detector boosted for 2 minutes: longer range, stronger signal', 3500);
-    beep(520, 0.1, 0.15); setTimeout(() => beep(780, 0.1, 0.15), 100); setTimeout(() => beep(1040, 0.2, 0.15), 200);
-    return;
-  }
-  // a surface coin is always a coin; a chest holds something rare or better
-  const coinPool = FINDS.filter(x => ['prutah', 'roman', 'solidus'].includes(x.id));
-  const f = ev.type === 'chest' ? pickFind('rare') : coinPool[Math.random() < 0.08 ? 2 : Math.random() < 0.5 ? 0 : 1];
-  currentFind = f;
-  activeZone = null;
-  [523, 659, 784, 1046].forEach((fr, i) => setTimeout(() => beep(fr, 0.2, 0.15, 'triangle'), i * 120));
-  vib([80, 50, 80, 50, 250]);
-  showFound();
-}
-
-function makeEventMesh(type) {
-  const g = new THREE.Group();
-  const color = EVENT_TYPES[type].color;
-  // light beam so it can be spotted from far away
-  const beam = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.18, 0.35, 14, 20, 1, true),
-    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })
-  );
-  beam.position.y = 7;
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.6, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false }));
-  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02;
-  let item;
-  if (type === 'coin') {
-    item = makeFindMesh('solidus');
-    item.scale.multiplyScalar(1.4);
-  } else if (type === 'battery') {
-    item = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.34, 0.14), new THREE.MeshStandardMaterial({ color: 0x1f2a22, roughness: 0.5 }));
-    const band = new THREE.Mesh(new THREE.BoxGeometry(0.225, 0.1, 0.145), new THREE.MeshStandardMaterial({ color: 0x6fcf97, roughness: 0.4 }));
-    const term = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.04, 12), new THREE.MeshStandardMaterial({ color: 0xbfbfbf, metalness: 1, roughness: 0.3 }));
-    term.position.y = 0.19;
-    item.add(body, band, term);
-  } else {
-    item = new THREE.Group();
-    const wood = new THREE.MeshStandardMaterial({ color: 0x6d4a2c, roughness: 0.85 });
-    const iron = new THREE.MeshStandardMaterial({ color: 0x3a3632, metalness: 0.8, roughness: 0.5 });
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.28, 0.32), wood);
-    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.5, 16, 1, false, 0, Math.PI), wood);
-    lid.rotation.z = Math.PI / 2; lid.position.y = 0.14;
-    const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.3, 0.33), iron); b1.position.x = -0.17;
-    const b2 = b1.clone(); b2.position.x = 0.17;
-    const lock = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 0.02), new THREE.MeshStandardMaterial({ color: 0xc9a227, metalness: 1, roughness: 0.3 }));
-    lock.position.set(0, 0.08, 0.17);
-    item.add(box, lid, b1, b2, lock);
-  }
-  const light = new THREE.PointLight(color, 2, 3);
-  light.position.y = 0.8;
-  g.add(beam, ring, item, light);
-  g.userData = { item, beam };
-  return g;
+const BATTERY = { id: 'battery', name: 'Detector Battery Pack', period: 'Power-up', rar: 'common', desc: 'Your detector reaches almost twice as far for the next 2 minutes.' };
+function updateSpawns(now) {
+  if (!located || !started || now < nextSpawnAt) return;
+  nextSpawnAt = now + (SPAWN_MIN_GAP + Math.random() * (SPAWN_MAX_GAP - SPAWN_MIN_GAP)) * 1000;
+  const n = 1 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < n && items.length < ITEMS_TARGET + 25; i++) items.push(newItem(20, 180));
+  fillItems(false);
 }
 
 // =====================================================================
@@ -1069,7 +936,7 @@ function vib(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e)
 function setFollow(v) { follow = v; $('swFollow').classList.toggle('on', v); }
 $('swFollow').addEventListener('click', () => setFollow(!follow));
 $('swSound').addEventListener('click', () => { soundOn = !soundOn; $('swSound').classList.toggle('on', soundOn); });
-$('respawnBtn').addEventListener('click', () => { if (located && state === 'search') { spawnZones(); toast('New search zones placed around you'); } closeMenu(); });
+$('respawnBtn').addEventListener('click', () => { if (located && state === 'search') { items = []; fillItems(true); toast('Everything around you has been reburied'); } closeMenu(); });
 $('menuBtn').addEventListener('click', openMenu);
 $('closeMenu').addEventListener('click', closeMenu);
 $('menu').addEventListener('click', e => { if (e.target.id === 'menu') closeMenu(); });
@@ -1126,6 +993,5 @@ function toast(t, ms = 2200) {
 })();
 
 // לבדיקות
-window.__game = { spawnEvent, get events() { return events; }, get map() { return map; }, get state() { return state; }, get zones() { return zones; }, get player() { return player; }, set player(p) { player = p; }, startDig, get bones() { return bones; } };
+window.__game = { get items() { return items; }, get map() { return map; }, get state() { return state; }, get player() { return player; }, set player(p) { player = p; }, startDig, get bones() { return bones; } };
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
