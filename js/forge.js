@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=23';
-import { lazyThumb } from './matmodels.js?v=23';
-import { ForgeScene } from './forgescene.js?v=23';
-import { makeFindMesh } from './items.js?v=23';
-import { buildMaterialModel } from './matmodels.js?v=23';
+import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=24';
+import { lazyThumb } from './matmodels.js?v=24';
+import { ForgeScene } from './forgescene.js?v=24';
+import { makeFindMesh } from './items.js?v=24';
+import { buildMaterialModel } from './matmodels.js?v=24';
 
 // =====================================================================
 // Forge: put 3–4 materials in the crucible, play smelt → pour → hammer,

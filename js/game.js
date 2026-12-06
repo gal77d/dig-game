@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=23';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=23';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=23';
-import { Retargeter } from './retarget.js?v=23';
-import { Arena } from './arena.js?v=23';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=23';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=23';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=24';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=24';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=24';
+import { Retargeter } from './retarget.js?v=24';
+import { Arena } from './arena.js?v=24';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=24';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=24';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -178,6 +178,7 @@ function initMap() {
   });
   map.touchZoomRotate.enable();
   map.on('rotatestart', e => { if (e.originalEvent) setFollow(false); });
+  map.on('click', e => tapMarker(e.point.x, e.point.y));
 
   map.on('load', () => {
     mapReadyAt = Date.now();
@@ -769,6 +770,7 @@ function tick(now) {
 
     updateParticles(dt);
     updateFX(dt);
+    updateMarkers(now, S);
     if (state === 'reveal' || state === 'found') updateReveal(dt);
   }
 
@@ -1333,6 +1335,58 @@ function updateParticles(dt) {
 // =====================================================================
 // גלאי: עוצמת אות
 // =====================================================================
+// ---------- marked spots on the map ----------
+const revealed = {};
+const TAP_DIST = TEST ? 60 : 16;          // how close you must be to start digging
+const markers = new Map();
+function makeMarker() {
+  const g = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.55, 48), new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03;
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(0.42, 40), new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false }));
+  disc.rotation.x = -Math.PI / 2; disc.position.y = 0.025;
+  const soil = new THREE.Mesh(displace(new THREE.SphereGeometry(0.22, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), 0.08, 9, 3), new THREE.MeshStandardMaterial({ color: 0x6b4f33, roughness: 1 }));
+  soil.scale.y = 0.45;
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.22, 2.2, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  beam.position.y = 1.1;
+  const spark = glowSprite('rgba(255,220,120,0.95)', 0.6); spark.position.y = 0.6;
+  g.add(disc, ring, soil, beam, spark);
+  g.userData = { ring, spark, beam };
+  return g;
+}
+function updateMarkers(now, S) {
+  const live = new Set();
+  if (state === 'search') for (const it of items) {
+    if (!revealed[it.id] || distM(player, it.pos) > 80) continue;
+    live.add(it.id);
+    let m = markers.get(it.id);
+    if (!m) { m = makeMarker(); markers.set(it.id, m); scene.add(m); }
+    m.position.copy(llToLocal(it.pos));
+    m.scale.setScalar(S);
+    const k = (Math.sin(now / 250) + 1) / 2;
+    m.userData.ring.scale.setScalar(1 + k * 0.25);
+    m.userData.ring.material.opacity = 0.6 + k * 0.4;
+    m.userData.spark.position.y = 0.55 + Math.sin(now / 400) * 0.12;
+    m.userData.beam.material.opacity = 0.2 + k * 0.2;
+  }
+  for (const [id, m] of markers) if (!live.has(id)) { scene.remove(m); markers.delete(id); }
+}
+// tap a marked spot to dig
+function tapMarker(px, py) {
+  if (state !== 'search' || !started) return false;
+  let best = null, bd = 70;
+  for (const it of items) {
+    if (!revealed[it.id]) continue;
+    const sp = map.project([it.pos.lon, it.pos.lat]);
+    const d = Math.hypot(sp.x - px, sp.y - py);
+    if (d < bd) { bd = d; best = it; }
+  }
+  if (!best) return false;
+  if (distM(player, best.pos) > TAP_DIST) { toast(`Walk closer: ${Math.round(distM(player, best.pos))} m away`); return true; }
+  startDig(best);
+  return true;
+}
+
 function updateDetector(now) {
   if (!located) {
     $('zoneInfo').textContent = gpsDenied ? 'Location is off' : 'Finding your location...';
@@ -1360,9 +1414,12 @@ function updateDetector(now) {
     const dir = Math.pow(Math.max(0, Math.cos(toRad(diff))), 3);
     const prox = Math.max(0, Math.min(1, 1 - (bestD - 2) / range));
     s = prox * (bestD < 9 ? 0.8 + 0.2 * dir : 0.3 + 0.7 * dir);
-    const digDist = (TEST ? 3 : 7) + (boosted ? 2 : 0);
-    if (bestD < digDist) { setHint('Something is down there! Tap DIG.'); startDig(best); return; }
-    setHint(s > 0.55 ? 'Strong signal. Move slowly toward the beeping.' : dir > 0.6 ? 'Getting a signal this way. Keep going.' : 'Faint signal nearby. Sweep left and right.');
+    if (signalSm >= 0.7 && !revealed[best.id]) {
+      revealed[best.id] = true;
+      beep(1046, 0.12, 0.18, 'triangle'); setTimeout(() => beep(1568, 0.18, 0.18, 'triangle'), 120); vib([60, 40, 60]);
+    }
+    if (revealed[best.id]) setHint(bestD <= TAP_DIST ? 'Found it! Tap the glowing spot on the map to dig.' : 'The spot is marked on the map. Walk to it and tap it.');
+    else setHint(s > 0.55 ? 'Strong signal. Move slowly toward the beeping.' : dir > 0.6 ? 'Getting a signal this way. Keep going.' : 'Faint signal nearby. Sweep left and right.');
   } else {
     s = 0.02 + Math.random() * 0.03;                    // background noise
     setHint(around ? `Nothing in range yet. ${around} ${around === 1 ? 'thing is' : 'things are'} buried within 150 m — keep walking and sweeping.` : 'Nothing buried close by right now. Walk a bit further.');
@@ -1560,5 +1617,5 @@ function equipDetector(d) {
   toast(`Equipped: ${d.name}`);
 }
 
-window.__game = { get save() { return save; }, addMaterial, get fight() { return fight; }, get items() { return items; }, get map() { return map; }, get state() { return state; }, get player() { return player; }, set player(p) { player = p; }, startDig, get bones() { return bones; } };
+window.__game = { tapMarker, get revealed() { return revealed; },  get save() { return save; }, addMaterial, get fight() { return fight; }, get items() { return items; }, get map() { return map; }, get state() { return state; }, get player() { return player; }, set player(p) { player = p; }, startDig, get bones() { return bones; } };
 
