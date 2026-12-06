@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=27';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=27';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=27';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=27';
-import { Retargeter } from './retarget.js?v=27';
-import { Arena } from './arena.js?v=27';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=27';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=27';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=28';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=28';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=28';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=28';
+import { Retargeter } from './retarget.js?v=28';
+import { Arena } from './arena.js?v=28';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=28';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=28';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -1889,13 +1889,24 @@ function toast(t, ms = 2200) {
 // Mutation Storm: every 3 hours, for 30 minutes, for everyone at once.
 // Mutations are far more likely and the rare ones much more common.
 // =====================================================================
-function stormOn() { return FORCE_STORM || stormInfo().active; }
+// One extra storm, once per phone: it starts 2 minutes after the first launch of this version.
+let oneStorm = null;
+try { oneStorm = JSON.parse(localStorage.getItem('oneStorm') || 'null'); } catch (e) {}
+if (!oneStorm) { oneStorm = { start: Date.now() + 120e3 }; try { localStorage.setItem('oneStorm', JSON.stringify(oneStorm)); } catch (e) {} }
+function stormState(now = Date.now()) {
+  const info = stormInfo(now);
+  const o = oneStorm, end = o.start + 30 * 60e3;
+  if (!info.active && now >= o.start && now < end) return { active: true, left: end - now, idx: 'one', next: info.next };
+  if (now < o.start) info.next = Math.min(info.next, o.start - now);
+  return info;
+}
+function stormOn() { return FORCE_STORM || stormState().active; }
 const clock = ms => { const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s2 = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s2).padStart(2, '0'); };
 let lastStormUi = 0, wasStorm = null;
 function updateStorm(now) {
   if (now - lastStormUi < 500) return;
   lastStormUi = now;
-  const info = stormInfo();
+  const info = stormState();
   const on = stormOn();
   const left = FORCE_STORM && !info.active ? 30 * 60e3 : info.left;
   document.body.classList.toggle('storm', on);
