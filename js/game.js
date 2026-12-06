@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=15';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=15';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=15';
-import { Retargeter } from './retarget.js?v=15';
-import { Arena } from './arena.js?v=15';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=15';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=15';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=16';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=16';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=16';
+import { Retargeter } from './retarget.js?v=16';
+import { Arena } from './arena.js?v=16';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=16';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=16';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -249,36 +249,79 @@ function markDug(id) {
   try { localStorage.setItem('dug', JSON.stringify(dug)); } catch (e) {}
 }
 
-function cellItem(cx, cy, tSec) {
-  // each cell refreshes on its own rhythm (10–20 min), so things keep appearing
-  const period = 600 + h32(cx, cy, 11) % 600;
-  const phase = h32(cx, cy, 12) % period;
+// Two grids: the whole country, and a much denser, faster one over Herzliya.
+const REGIONS = [
+  { tag: 'h', cell: 22, density: 0.4, minP: 300, varP: 300,    // Herzliya: refresh every 5–10 min
+    box: { s: 32.135, n: 32.205, w: 34.765, e: 34.875 } },
+  { tag: '', cell: CELL, density: DENSITY, minP: 600, varP: 600 }
+];
+const inBox = (b, lat, lon) => lat >= b.s && lat <= b.n && lon >= b.w && lon <= b.e;
+function cellItem(reg, cx, cy, tSec) {
+  const salt = reg.tag ? 7919 : 0;
+  // each cell refreshes on its own rhythm, so things keep appearing
+  const period = reg.minP + h32(cx + salt, cy, 11) % reg.varP;
+  const phase = h32(cx + salt, cy, 12) % period;
   const win = Math.floor((tSec + phase) / period);
-  const seed = h32(cx, cy, win);
-  if (seed / 4294967296 >= DENSITY) return null;
+  const seed = h32(cx + salt, cy, win);
+  if (seed / 4294967296 >= reg.density) return null;
   const r = mulberry(seed);
   r();
-  const x = (cx + 0.1 + r() * 0.8) * CELL, y = (cy + 0.1 + r() * 0.8) * CELL;
+  const x = (cx + 0.1 + r() * 0.8) * reg.cell, y = (cy + 0.1 + r() * 0.8) * reg.cell;
+  const pos = { lat: y / M_PER_DEG_LAT, lon: x / M_PER_DEG_LON };
+  // the dense grid only counts inside Herzliya, the normal grid only outside it
+  const herz = inBox(REGIONS[0].box, pos.lat, pos.lon);
+  if (reg.tag === 'h' ? !herz : herz) return null;
   const k = r();
   const kind = k < 0.06 ? 'battery' : k < 0.6 ? 'material' : 'find';
-  return { id: `${cx}_${cy}_${win}`, pos: { lat: y / M_PER_DEG_LAT, lon: x / M_PER_DEG_LON }, kind, seed };
+  return { id: `${reg.tag}${cx}_${cy}_${win}`, pos, kind, seed };
 }
+
+// Things you walk past without finding creep towards your path (on your phone).
+let moved = {};
+try { moved = JSON.parse(localStorage.getItem('moved') || '{}'); } catch (e) {}
+const passing = {};
+function pullCloser(it) {
+  const d = distM(player, it.pos);
+  const range = currentDetector().range;
+  if (d < range || d > 90) { delete passing[it.id]; return; }
+  const p = passing[it.id] || (passing[it.id] = { min: d });
+  if (d < p.min) p.min = d;
+  // you got fairly close and are now walking away from it: move it 60% of the way towards you
+  if (d > p.min + 12) {
+    const np = offsetLL(it.pos, Math.min(d - 10, d * 0.6), bearingDeg(it.pos, player));
+    it.pos = np; moved[it.id] = [np.lat, np.lon];
+    delete passing[it.id];
+    try { localStorage.setItem('moved', JSON.stringify(moved)); } catch (e) {}
+  }
+}
+
 function scanWorld(force) {
   const now = Date.now();
   if (!force && now - lastScan < 3000 && lastScanPos && distM(lastScanPos, player) < 15) return;
   lastScan = now; lastScanPos = { ...player };
   const px = player.lon * M_PER_DEG_LON, py = player.lat * M_PER_DEG_LAT;
-  const c0x = Math.floor((px - SCAN_RADIUS) / CELL), c1x = Math.floor((px + SCAN_RADIUS) / CELL);
-  const c0y = Math.floor((py - SCAN_RADIUS) / CELL), c1y = Math.floor((py + SCAN_RADIUS) / CELL);
   const tSec = Math.floor(now / 1000);
   const keep = activeItem;
   items = [];
-  for (let cx = c0x; cx <= c1x; cx++) for (let cy = c0y; cy <= c1y; cy++) {
-    const it = cellItem(cx, cy, tSec);
-    if (!it || dug[it.id]) continue;
-    if (keep && keep.id === it.id) { items.push(keep); continue; }
-    items.push(it);
+  for (const reg of REGIONS) {
+    if (reg.tag === 'h') {
+      // only bother with the Herzliya grid when you are near Herzliya
+      const b = reg.box, m = 0.004;
+      if (!(player.lat > b.s - m && player.lat < b.n + m && player.lon > b.w - m && player.lon < b.e + m)) continue;
+    }
+    const c0x = Math.floor((px - SCAN_RADIUS) / reg.cell), c1x = Math.floor((px + SCAN_RADIUS) / reg.cell);
+    const c0y = Math.floor((py - SCAN_RADIUS) / reg.cell), c1y = Math.floor((py + SCAN_RADIUS) / reg.cell);
+    for (let cx = c0x; cx <= c1x; cx++) for (let cy = c0y; cy <= c1y; cy++) {
+      const it = cellItem(reg, cx, cy, tSec);
+      if (!it || dug[it.id]) continue;
+      if (keep && keep.id === it.id) { items.push(keep); continue; }
+      if (moved[it.id]) it.pos = { lat: moved[it.id][0], lon: moved[it.id][1] };
+      items.push(it);
+    }
   }
+  // old moved entries for items that no longer exist can go
+  const live = new Set(items.map(i => i.id));
+  for (const k in moved) if (!live.has(k) && Math.random() < 0.05) delete moved[k];
 }
 
 // =====================================================================
@@ -615,7 +658,7 @@ function tick(now) {
   updateFight(dt, now);
   const busy = state !== 'search';
   if (busy !== tick.busy) { document.body.classList.toggle('busy', busy); tick.busy = busy; }
-  if (state === 'search' && located) scanWorld(false);
+  if (state === 'search' && located) { scanWorld(false); if (started) for (const it of items) pullCloser(it); }
 
   // מיקום רחוק מדי מהמקור: מאפסים כדי לשמור על דיוק
   if (origin && distM(origin, player) > 1500) setOrigin(player);
