@@ -111,13 +111,18 @@ button{font:inherit;border:none;border-radius:14px;font-weight:800;color:#082033
   <label><span>רגישות משיכה (לתפוס דג)</span><span id="lHook"></span></label>
   <input type="range" id="sHook" min="80" max="500" step="10">
   <label><span>הפוך כיוון הטיה</span><input type="checkbox" id="sFlip"></label>
+  <label><span>מצב תחושה (בלי חצים, רק רטט וצליל)</span><input type="checkbox" id="sBlind"></label>
+  <div style="display:flex;gap:10px">
+    <button id="tryL" style="flex:1;background:#4fb3ff">⬅️ נסה שמאלה</button>
+    <button id="tryR" style="flex:1;background:#4fb3ff">נסה ימינה ➡️</button>
+  </div>
   <div id="live">סיבוב: 0 | הטיה: 0</div>
   <button id="closeSet">סגור</button>
 </div>
 
 <script>
 // ================= הגדרות =================
-const settings = { cast: 250, hook: 200, flip: false };
+const settings = { cast: 250, hook: 200, flip: false, blind: false };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('fishSettings') || '{}')); } catch (e) {}
 function saveSettings() { try { localStorage.setItem('fishSettings', JSON.stringify(settings)); } catch (e) {} }
 
@@ -183,14 +188,38 @@ function noise(dur, freq, vol, sweepTo) {
     src.connect(f).connect(g).connect(audioCtx.destination); src.start();
   } catch (e) {}
 }
-function beep(freq, dur, vol) {
+function beep(freq, dur, vol, pan, delay) {
   if (!audioCtx) return;
   try {
+    const t0 = audioCtx.currentTime + (delay || 0);
     const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
-    o.frequency.value = freq; g.gain.value = vol;
-    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
-    o.connect(g).connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + dur);
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(vol, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    let node = o.connect(g);
+    if (pan && audioCtx.createStereoPanner) {
+      const p = audioCtx.createStereoPanner(); p.pan.value = pan;
+      node = node.connect(p);
+    }
+    node.connect(audioCtx.destination);
+    o.start(t0); o.stop(t0 + dur + 0.02);
   } catch (e) {}
+}
+
+// ===== סימן כיוון: רטט + צליל =====
+// ימינה: 3 פעימות קצרות ומהירות + צליל גבוה מימין
+// שמאלה: פעימה אחת ארוכה + צליל נמוך משמאל
+function dirCue(dir, strength) {
+  const v = Math.max(0.15, Math.min(0.6, strength || 0.4));
+  if (dir === 1) {
+    vib([45, 55, 45, 55, 45]);
+    beep(1100, 0.05, v, 1, 0);
+    beep(1100, 0.05, v, 1, 0.1);
+    beep(1100, 0.05, v, 1, 0.2);
+  } else {
+    vib([260]);
+    beep(260, 0.28, v + 0.1, -1, 0);
+  }
 }
 const sndCast   = () => noise(0.6, 2500, 0.6, 400);
 const sndSplash = () => noise(0.4, 600, 0.9);
@@ -386,7 +415,7 @@ function loop(now) {
   if (state === 'waiting' || state === 'bite' || state === 'fight' || floatAnim) {
     const f = $('float'), rp = $('ripple');
     if (state === 'fight') floatY = floatYForDist(fishDist);
-    const targetX = state === 'fight' && pulling ? 50 + pullDir * 18 : 50;
+    const targetX = state === 'fight' && pulling && !settings.blind ? 50 + pullDir * 18 : 50;
     floatX += (targetX - floatX) * Math.min(1, dt * 4);
     const x = floatX;
     f.style.left = x + '%';
@@ -409,7 +438,8 @@ function updateFight(now, dt) {
     if (pulling) {
       pullDir = Math.random() < 0.5 ? -1 : 1;
       phaseEnd = now + (1200 + Math.random() * 1800);
-      vib(120);
+      dirCue(pullDir, 0.6);
+      lastPullVib = now;
     } else {
       phaseEnd = now + (900 + Math.random() * 1600);
     }
@@ -431,9 +461,10 @@ function updateFight(now, dt) {
     fishDist += dt * 1.6 * power;
   }
 
-  if (pulling && now - lastPullVib > 450) { vib(40); lastPullVib = now; }
+  if (pulling && now - lastPullVib > 750) { dirCue(pullDir, 0.25 + tension / 200); lastPullVib = now; }
 
   // תצוגה
+  $('pullBox').style.visibility = settings.blind ? 'hidden' : 'visible';
   $('pullR').className = pulling && pullDir === 1 ? 'on' : '';
   $('pullL').className = pulling && pullDir === -1 ? 'on' : '';
   $('tiltDot').style.right = (50 + tilt * 45) + '%';
@@ -444,7 +475,8 @@ function updateFight(now, dt) {
   $('reelProg').style.width = (prog * 100) + '%';
   $('dist').textContent = Math.max(0, fishDist).toFixed(1) + ' מ׳';
 
-  if (pulling) say(pullDir === 1 ? '➡️ הדג מושך ימינה' : '⬅️ הדג מושך שמאלה',
+  if (pulling && settings.blind) say('🐟 הדג מושך!', correct ? '✔ טוב! תחזיק את ההטיה' : 'תרגיש לאן, והטה לצד השני');
+  else if (pulling) say(pullDir === 1 ? '➡️ הדג מושך ימינה' : '⬅️ הדג מושך שמאלה',
                    correct ? '✔ טוב! תחזיק את ההטיה' : (pullDir === 1 ? 'הטה את הטלפון שמאלה!' : 'הטה את הטלפון ימינה!'));
   else say('😮‍💨 הדג נח', 'עכשיו! תחזיק את הגלגלת');
 
@@ -500,6 +532,10 @@ bind('sCast', 'lCast', 'cast');
 bind('sHook', 'lHook', 'hook');
 $('sFlip').checked = settings.flip;
 $('sFlip').addEventListener('change', () => { settings.flip = $('sFlip').checked; saveSettings(); });
+$('sBlind').checked = settings.blind;
+$('sBlind').addEventListener('change', () => { settings.blind = $('sBlind').checked; saveSettings(); });
+$('tryL').addEventListener('click', () => dirCue(-1, 0.5));
+$('tryR').addEventListener('click', () => dirCue(1, 0.5));
 
 $('startBtn').addEventListener('click', async () => {
   try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
