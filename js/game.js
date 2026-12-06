@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=17';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=17';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=17';
-import { Retargeter } from './retarget.js?v=17';
-import { Arena } from './arena.js?v=17';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=17';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=17';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=18';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=18';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=18';
+import { Retargeter } from './retarget.js?v=18';
+import { Arena } from './arena.js?v=18';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=18';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=18';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -183,6 +183,7 @@ function initMap() {
     requestAnimationFrame(tick);
   });
   map.on('error', e => console.warn('map error', e && e.error));
+  map.on('idle', () => { if (located && state === 'search') scanWorld(true); });
 }
 
 function tweakStyle() {
@@ -266,8 +267,14 @@ function cellItem(reg, cx, cy, tSec) {
   if (seed / 4294967296 >= reg.density) return null;
   const r = mulberry(seed);
   r();
-  const x = (cx + 0.1 + r() * 0.8) * reg.cell, y = (cy + 0.1 + r() * 0.8) * reg.cell;
-  const pos = { lat: y / M_PER_DEG_LAT, lon: x / M_PER_DEG_LON };
+  // try a few spots in the cell; never inside a house or other private building
+  let pos = null;
+  for (let tries = 0; tries < 6; tries++) {
+    const x = (cx + 0.1 + r() * 0.8) * reg.cell, y = (cy + 0.1 + r() * 0.8) * reg.cell;
+    const p = { lat: y / M_PER_DEG_LAT, lon: x / M_PER_DEG_LON };
+    if (!blocked(p)) { pos = p; break; }
+  }
+  if (!pos) return null;
   // the dense grid only counts inside Herzliya, the normal grid only outside it
   const herz = inBox(REGIONS[0].box, pos.lat, pos.lon);
   if (reg.tag === 'h' ? !herz : herz) return null;
@@ -275,6 +282,53 @@ function cellItem(reg, cx, cy, tSec) {
   const kind = k < 0.06 ? 'battery' : k < 0.6 ? 'material' : 'find';
   return { id: `${reg.tag}${cx}_${cy}_${win}`, pos, kind, seed };
 }
+
+// ---------- No digging inside private buildings ----------
+// Building outlines come from the map itself. Schools, universities and
+// kindergartens are public, so finds can be there (even inside the buildings).
+const ALLOWED_CLASSES = ['school', 'university', 'college', 'kindergarten'];
+let blockers = { buildings: [], allowed: [] };
+function polysOf(f) {
+  const g = f.geometry;
+  if (!g) return [];
+  const list = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+  return list.map(rings => {
+    const outer = rings[0];
+    let w = 180, e = -180, so = 90, n = -90;
+    for (const [x, y] of outer) { if (x < w) w = x; if (x > e) e = x; if (y < so) so = y; if (y > n) n = y; }
+    return { rings, w, e, s: so, n };
+  });
+}
+function refreshBlockers() {
+  if (!map || OFFLINE) return;
+  const src = Object.keys(map.getStyle().sources).find(k => map.getStyle().sources[k].type === 'vector');
+  if (!src) return;
+  try {
+    blockers.buildings = map.querySourceFeatures(src, { sourceLayer: 'building' }).flatMap(polysOf);
+    blockers.allowed = map.querySourceFeatures(src, { sourceLayer: 'landuse' })
+      .filter(f => ALLOWED_CLASSES.includes(f.properties && f.properties.class)).flatMap(polysOf);
+  } catch (e) {}
+}
+function inRing(x, y, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+function inPoly(p, poly) {
+  if (p.lon < poly.w || p.lon > poly.e || p.lat < poly.s || p.lat > poly.n) return false;
+  if (!inRing(p.lon, p.lat, poly.rings[0])) return false;
+  for (let i = 1; i < poly.rings.length; i++) if (inRing(p.lon, p.lat, poly.rings[i])) return false;   // courtyard hole
+  return true;
+}
+function blocked(p) {
+  if (!blockers.buildings.length) return false;
+  if (!blockers.buildings.some(b => inPoly(p, b))) return false;
+  return !blockers.allowed.some(a => inPoly(p, a));
+}
+window.__blockTest = { inPoly, blocked, setBlockers: b => { blockers = b; } };
 
 // Things you walk past without finding creep towards your path (on your phone).
 let moved = {};
@@ -289,6 +343,7 @@ function pullCloser(it) {
   // you got fairly close and are now walking away from it: move it 40% of the way towards you
   if (d > p.min + 15) {
     const np = offsetLL(it.pos, Math.min(d - 12, d * 0.4), bearingDeg(it.pos, player));
+    if (blocked(np)) { delete passing[it.id]; return; }      // would land inside a house: leave it
     it.pos = np; moved[it.id] = [np.lat, np.lon];
     delete passing[it.id];
     try { localStorage.setItem('moved', JSON.stringify(moved)); } catch (e) {}
@@ -299,6 +354,7 @@ function scanWorld(force) {
   const now = Date.now();
   if (!force && now - lastScan < 3000 && lastScanPos && distM(lastScanPos, player) < 15) return;
   lastScan = now; lastScanPos = { ...player };
+  refreshBlockers();
   const px = player.lon * M_PER_DEG_LON, py = player.lat * M_PER_DEG_LAT;
   const tSec = Math.floor(now / 1000);
   const keep = activeItem;
@@ -315,7 +371,7 @@ function scanWorld(force) {
       const it = cellItem(reg, cx, cy, tSec);
       if (!it || dug[it.id]) continue;
       if (keep && keep.id === it.id) { items.push(keep); continue; }
-      if (moved[it.id]) it.pos = { lat: moved[it.id][0], lon: moved[it.id][1] };
+      if (moved[it.id] && !blocked({ lat: moved[it.id][0], lon: moved[it.id][1] })) it.pos = { lat: moved[it.id][0], lon: moved[it.id][1] };
       items.push(it);
     }
   }

@@ -280,7 +280,7 @@ body.busy #side,body.busy #hud{opacity:0;pointer-events:none}
 <script>
 // Always pick up the newest version: check for an updated service worker
 // on every launch and reload once when it takes over.
-window.APP_VERSION = '17';
+window.APP_VERSION = '18';
 document.getElementById('ver').textContent = window.APP_VERSION;
 if ('serviceWorker' in navigator) {
   let reloaded = false;
@@ -288,6 +288,6 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 }
 </script>
-<script type="module" src="js/game.js?v=17"></script>
+<script type="module" src="js/game.js?v=18"></script>
 </body>
 </html>
