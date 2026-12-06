@@ -118,6 +118,16 @@ body.busy #side,body.busy #hud{opacity:0;pointer-events:none}
 #miniFill{height:100%;width:30%;background:linear-gradient(90deg,#e9c46a,#f4a261)}
 
 /* Find card extras */
+#found{overflow:hidden}
+#found.show{animation:cardUp .55s cubic-bezier(.2,1.3,.4,1)}
+@keyframes cardUp{from{transform:translateY(110%) scale(.96);opacity:0}to{transform:none;opacity:1}}
+#found::before{content:"";position:absolute;inset:0;border-radius:18px;box-shadow:inset 0 0 0 2px var(--glow,transparent),0 0 40px -6px var(--glow,transparent);pointer-events:none;opacity:.8}
+#found.shine::after{content:"";position:absolute;top:0;bottom:0;width:40%;left:-60%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.28),transparent);animation:shine 1.6s .4s ease-out;pointer-events:none}
+@keyframes shine{to{left:130%}}
+#fImg{position:absolute;right:10px;top:6px;width:110px;height:110px;object-fit:contain;filter:drop-shadow(0 8px 18px rgba(0,0,0,.45));animation:spinIn .8s ease-out}
+@keyframes spinIn{from{transform:scale(.3) rotate(-30deg);opacity:0}to{transform:none;opacity:1}}
+#fRar,#fName,#fPeriod{max-width:calc(100% - 110px)}
+
 #fMuts{display:flex;flex-wrap:wrap;gap:6px}
 .mchip{font-size:12px;font-weight:800;color:#1d1a12;padding:3px 9px;border-radius:8px}
 #fValue{font-size:22px;font-weight:800;margin-top:4px}
@@ -247,6 +257,7 @@ body.busy #side,body.busy #hud{opacity:0;pointer-events:none}
 <div id="joy" class="glass"><div id="knob"></div></div>
 
 <div id="found" class="glass">
+  <img id="fImg" alt="">
   <div id="fRar"></div>
   <div id="fName"></div>
   <div id="fPeriod"></div>
@@ -269,7 +280,7 @@ body.busy #side,body.busy #hud{opacity:0;pointer-events:none}
 <script>
 // Always pick up the newest version: check for an updated service worker
 // on every launch and reload once when it takes over.
-window.APP_VERSION = '9';
+window.APP_VERSION = '10';
 document.getElementById('ver').textContent = window.APP_VERSION;
 if ('serviceWorker' in navigator) {
   let reloaded = false;
@@ -277,6 +288,6 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 }
 </script>
-<script type="module" src="js/game.js?v=9"></script>
+<script type="module" src="js/game.js?v=10"></script>
 </body>
 </html>

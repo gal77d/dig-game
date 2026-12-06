@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=9';
+import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=10';
+import { lazyThumb } from './matmodels.js?v=10';
 
 // =====================================================================
 // Forge: put 3–4 materials in the crucible, play smelt → pour → hammer,
@@ -38,7 +39,7 @@ const CSS = `
 .crucible{position:relative;display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .slot{aspect-ratio:.78;border-radius:14px;background:radial-gradient(circle at 50% 30%,#2e2a21,#191711);border:1.5px dashed rgba(233,196,106,.25);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px;position:relative}
 .slot.full{border:1.5px solid var(--c)}
-.slot img{width:54%;filter:drop-shadow(0 3px 6px rgba(0,0,0,.5))}
+.slot img{width:72%;aspect-ratio:1;object-fit:contain;filter:drop-shadow(0 3px 6px rgba(0,0,0,.5))}
 .slot .sn{font-size:10px;font-weight:700;text-align:center;line-height:1.15;max-height:2.3em;overflow:hidden}
 .slot .plus{font-size:28px;color:rgba(233,196,106,.5)}
 .qty{display:flex;align-items:center;gap:6px;margin-top:2px}
@@ -59,7 +60,7 @@ const CSS = `
 .hintTxt{font-size:13px;color:#a8a395;margin-top:8px;text-align:center}
 .mgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .mcard{background:#1f1d17;border-radius:12px;padding:6px 4px 8px;display:flex;flex-direction:column;align-items:center;gap:2px;border-top:3px solid var(--c);position:relative}
-.mcard img{width:70%}
+.mcard img{width:86%;aspect-ratio:1;object-fit:contain}
 .mcard .mn{font-size:10px;font-weight:700;text-align:center;line-height:1.15;min-height:2.3em}
 .mcard .mq{font-size:11px;color:#a8a395;font-variant-numeric:tabular-nums}
 .mcard.locked .mn{color:#5e594f}
@@ -159,7 +160,7 @@ export function openBag() {
     const known = !!ctx.save.seen[m.idx];
     const card = el('div', 'mcard' + (known ? '' : ' locked') + (known && !owned(m.idx) ? ' dim' : ''));
     card.style.setProperty('--c', MAT_TIERS[m.tier].color);
-    const img = el('img'); img.src = matIcon(m, !known); img.loading = 'lazy';
+    const img = el('img'); if (known) lazyThumb(img, m); else img.src = matIcon(m, true);
     card.append(img, el('div', 'mn', known ? m.name : '???'), el('div', 'mq', known ? `×${owned(m.idx)}` : MAT_TIERS[m.tier].label));
     frag.append(card);
   });
@@ -208,7 +209,7 @@ function renderDetectorTab(body) {
     if (c) {
       const m = MATERIALS[c.idx];
       s.style.setProperty('--c', MAT_TIERS[m.tier].color);
-      const img = el('img'); img.src = matIcon(m);
+      const img = el('img'); lazyThumb(img, m);
       const q = el('div', 'qty');
       const minus = el('button', '', '−'), plus = el('button', '', '+');
       minus.onclick = () => { c.qty = Math.max(1, c.qty - 1); renderForge(); };
@@ -258,7 +259,7 @@ function pickMaterial() {
   if (!list.length) { body.append(el('div', 'hintTxt', 'No materials to add. Dig some up first, or melt finds.')); return; }
   list.forEach(m => {
     const r = el('div', 'row2');
-    const img = el('img'); img.src = matIcon(m);
+    const img = el('img'); lazyThumb(img, m);
     const g = el('div', 'grow');
     g.append(el('div', 't1', m.name), el('div', 't2', `<span style="color:${MAT_TIERS[m.tier].color}">${MAT_TIERS[m.tier].label}</span> · ×${m.mult} power · you have ${owned(m.idx)}`));
     const add = el('button', 'gold', 'Add');

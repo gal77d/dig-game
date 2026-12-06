@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=9';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=9';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=9';
-import { Retargeter } from './retarget.js?v=9';
-import { Arena } from './arena.js?v=9';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=10';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=10';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=10';
+import { Retargeter } from './retarget.js?v=10';
+import { Arena } from './arena.js?v=10';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=10';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=10';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -240,7 +242,8 @@ function fillItems(initial) {
 let renderer, scene, camera3, origin, originMerc, avatarRoot, avatar, mixer, actions = {}, current = null;
 const bones = {};
 let detector, shovel, blobShadow, holeMesh, moundMesh, sun;
-let findMesh = null, findLight = null;
+let findMesh = null, findLight = null, glint = null;
+const fxList = [];
 const dirtParticles = [];
 
 const threeLayer = {
@@ -331,11 +334,22 @@ function buildAvatarRoot() {
   avatarRoot.add(shovel);
 
   // בור וערמת עפר לחפירה
-  holeMesh = new THREE.Mesh(new THREE.CircleGeometry(0.32, 32), new THREE.MeshStandardMaterial({ color: 0x2a1f14, roughness: 1 }));
+  // a dug hole: dark centre fading into the ground, with a lip of loose soil
+  const hc = document.createElement('canvas'); hc.width = hc.height = 128;
+  const hg = hc.getContext('2d'); const hgr = hg.createRadialGradient(64, 64, 6, 64, 64, 64);
+  hgr.addColorStop(0, 'rgba(10,6,3,1)'); hgr.addColorStop(0.55, 'rgba(38,25,14,0.95)'); hgr.addColorStop(1, 'rgba(60,40,22,0)');
+  hg.fillStyle = hgr; hg.fillRect(0, 0, 128, 128);
+  const holeTex = new THREE.CanvasTexture(hc); holeTex.colorSpace = THREE.SRGBColorSpace;
+  holeMesh = new THREE.Mesh(new THREE.CircleGeometry(0.42, 40), new THREE.MeshStandardMaterial({ map: holeTex, transparent: true, depthWrite: false, roughness: 1 }));
+  const dirt = makeRockTextures(128, '#7a5a3a', '#2e2013', { scale: 4, seed: 41, cracks: 0.03 });
+  const lip = new THREE.Mesh(displace(new THREE.TorusGeometry(0.33, 0.07, 10, 40), 0.05, 9, 5), new THREE.MeshStandardMaterial({ map: dirt.map, normalMap: dirt.normalMap, roughness: 1 }));
+  lip.scale.z = 0.5; holeMesh.add(lip);
+  glint = glowSprite('rgba(255,240,180,0.9)', 0.5); glint.material.opacity = 0; glint.position.set(0, 0.06, 0.95); 
   holeMesh.rotation.x = -Math.PI / 2; holeMesh.visible = false;
   avatarRoot.add(holeMesh);
-  const mg = new THREE.SphereGeometry(0.3, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2);
-  moundMesh = new THREE.Mesh(mg, new THREE.MeshStandardMaterial({ color: 0x6b4f33, roughness: 1, flatShading: true }));
+  const mg = displace(new THREE.SphereGeometry(0.3, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), 0.12, 8, 7);
+  moundMesh = new THREE.Mesh(mg, new THREE.MeshStandardMaterial({ map: dirt.map, normalMap: dirt.normalMap, roughness: 1 }));
+  avatarRoot.add(glint);
   moundMesh.visible = false;
   avatarRoot.add(moundMesh);
 }
@@ -547,6 +561,7 @@ function tick(now) {
     else poseShovel(dt);
 
     updateParticles(dt);
+    updateFX(dt);
     if (state === 'reveal' || state === 'found') updateReveal(dt);
   }
 
@@ -736,6 +751,10 @@ function updateMinigame(dt, now) {
   $('miniMark').style.left = (mini.mark * 100) + '%';
   $('miniFill').style.width = (mini.prog * 100) + '%';
   holeMesh.scale.setScalar(0.4 + mini.prog * 0.9);
+  const gl = Math.max(0, (mini.prog - 0.45) / 0.55);
+  glint.material.opacity = gl * (0.6 + Math.sin(now / 90) * 0.4);
+  glint.scale.setScalar(0.25 + gl * 0.6);
+  glint.material.color.set(currentMat ? MAT_TIERS[currentMat.tier].color : (RARITY[currentFind.rar] || RARITY.common).color);
   moundMesh.scale.set(0.3 + mini.prog * 1.1, 0.2 + mini.prog * 0.65, 0.3 + mini.prog * 1.1);
 
   if (mini.prog >= 1) { $('mini').style.display = 'none'; if (currentMat) startFight(); else startReveal(); }
@@ -771,6 +790,8 @@ function startReveal() {
   revealT = 0;
   if (currentFind === BATTERY) boostUntil = performance.now() + 120000 + 2500;
   findMesh = makeFindMesh(currentFind.id, currentMuts);
+  glint.material.opacity = 0;
+  revealFX((RARITY[currentFind.rar] || RARITY.common).color, ['epic', 'legendary', 'mythic'].includes(currentFind.rar) || currentMuts.length > 0);
   findMesh.position.set(0, -0.1, 0.95);
   avatarRoot.add(findMesh);
   const glow = currentMuts.includes('radiant') ? 0xfff27a : currentMuts.includes('cursed') ? 0xb46cff : 0xffe2a0;
@@ -804,7 +825,8 @@ function showFound() {
   const mu = $('fMuts'); mu.innerHTML = '';
   currentMuts.forEach(id => { const ch = document.createElement('span'); ch.className = 'mchip'; ch.style.background = MUT[id].color; ch.textContent = `${MUT[id].label} ×${MUT[id].mult}`; mu.append(ch); });
   $('fValue').innerHTML = f === BATTERY ? 'Power-up' : `<span class="coin"></span>${fmt(currentValue)}`;
-  $('found').style.display = 'flex';
+  $('fImg').src = thumb(f.id, false, currentMuts);
+  popCard((RARITY[f.rar] || RARITY.common).color, ['rare', 'epic', 'legendary', 'mythic'].includes(f.rar) || currentMuts.length > 0);
 }
 $('nextBtn').addEventListener('click', () => {
   $('found').style.display = 'none';
@@ -999,21 +1021,24 @@ function revealMaterial() {
   state = 'reveal';
   revealT = 0;
   const m = fight.mat;
-  const g = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color: m.color, flatShading: true, metalness: m.kind === 'metal' ? 0.85 : 0.15, roughness: m.kind === 'gem' || m.kind === 'crystal' ? 0.08 : 0.45, emissive: m.glow ? new THREE.Color(m.color).multiplyScalar(0.35) : 0x000000, transparent: m.kind === 'crystal', opacity: m.kind === 'crystal' ? 0.85 : 1 });
-  for (let i = 0; i < Math.min(6, 2 + currentQty); i++) {
-    const c = new THREE.Mesh(new THREE.IcosahedronGeometry(0.12 + Math.random() * 0.06, 0), mat);
-    c.position.set((Math.random() - 0.5) * 0.3, Math.random() * 0.2, (Math.random() - 0.5) * 0.3);
-    c.rotation.set(Math.random() * 3, Math.random() * 3, 0);
-    g.add(c);
-  }
-  findMesh = new THREE.Group(); findMesh.add(g);
+  findMesh = new THREE.Group();
+  const model = buildMaterialModel(m); model.scale.multiplyScalar(1.4);
+  findMesh.add(model);
   findMesh.position.set(0, -0.1, 0.95);
   avatarRoot.add(findMesh);
-  findLight = new THREE.PointLight(new THREE.Color(m.color), 3, 3);
+  findLight = new THREE.PointLight(new THREE.Color(MAT_TIERS[m.tier].color), 3, 3);
   findLight.position.set(0, 1.4, 0.95);
   avatarRoot.add(findLight);
+  glint.material.opacity = 0;
+  revealFX(MAT_TIERS[m.tier].color, m.tier >= 3);
   currentFind = { materialReveal: true };
+}
+function popCard(color, shine) {
+  const card = $('found');
+  card.style.setProperty('--glow', color);
+  card.classList.remove('show', 'shine'); void card.offsetWidth;
+  card.style.display = 'flex';
+  card.classList.add('show'); if (shine) card.classList.add('shine');
 }
 function showMaterialCard() {
   state = 'found';
@@ -1027,7 +1052,8 @@ function showMaterialCard() {
   $('fDesc').textContent = m.traits.length ? m.traits.map(t => `${TRAITS[t].label}: ${TRAITS[t].desc}`).join(' · ') : 'Use it in the Forge to build better detectors.';
   const mu = $('fMuts'); mu.innerHTML = '';
   $('fValue').innerHTML = `<span class="coin"></span>${fmt(m.value * currentQty)}`;
-  $('found').style.display = 'flex';
+  $('fImg').src = matThumb(m);
+  popCard(MAT_TIERS[m.tier].color, m.tier >= 3);
   fight = null;
 }
 
@@ -1045,6 +1071,44 @@ function throwDirt() {
     m.userData.life = 1.2;
     avatarRoot.add(m);
     dirtParticles.push(m);
+  }
+  for (let i = 0; i < 5; i++) {
+    const p = glowSprite('rgba(150,120,90,0.5)', 0.35);
+    p.material.blending = THREE.NormalBlending; p.material.opacity = 0.55;
+    p.position.copy(from).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, 0, (Math.random() - 0.5) * 0.3));
+    avatarRoot.add(p);
+    fxList.push({ o: p, life: 1.1, max: 1.1, grow: 2.2, v: new THREE.Vector3(-0.4, 0.35, 0) });
+  }
+}
+// pillar of light + ring + sparkles when something comes out of the ground
+function revealFX(color, big) {
+  const c = new THREE.Color(color);
+  const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.4, 6, 24, 1, true),
+    new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  pillar.position.set(0, 3, 0.95); avatarRoot.add(pillar);
+  fxList.push({ o: pillar, life: 2.4, max: 2.4, pillar: true, peak: big ? 0.6 : 0.35 });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.32, 48), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.set(0, 0.05, 0.95); avatarRoot.add(ring);
+  fxList.push({ o: ring, life: 0.9, max: 0.9, ring: true });
+  const n = big ? 40 : 22;
+  for (let i = 0; i < n; i++) {
+    const sp = glowSprite('#' + c.getHexString(), 0.08 + Math.random() * 0.1);
+    sp.position.set(0, 0.3, 0.95);
+    const v = new THREE.Vector3(Math.random() - 0.5, 0.6 + Math.random(), Math.random() - 0.5).normalize().multiplyScalar(1 + Math.random() * 2.2);
+    avatarRoot.add(sp); fxList.push({ o: sp, life: 1.3, max: 1.3, v, grav: 1.5 });
+  }
+}
+function updateFX(dt) {
+  for (let i = fxList.length - 1; i >= 0; i--) {
+    const e = fxList[i]; e.life -= dt; const k = 1 - e.life / e.max;
+    if (e.pillar) { e.o.material.opacity = e.peak * Math.sin(Math.min(1, k * 1.3) * Math.PI); e.o.scale.set(1 - k * 0.5, 1, 1 - k * 0.5); }
+    else if (e.ring) { e.o.scale.setScalar(1 + k * 7); e.o.material.opacity = 0.9 * (1 - k); }
+    else {
+      if (e.v) { if (e.grav) e.v.y -= e.grav * dt; e.o.position.addScaledVector(e.v, dt); }
+      if (e.grow) e.o.scale.setScalar(0.35 + k * e.grow * 0.35);
+      e.o.material.opacity = (e.grow ? 0.55 : 1) * (1 - k);
+    }
+    if (e.life <= 0) { avatarRoot.remove(e.o); fxList.splice(i, 1); }
   }
 }
 function updateParticles(dt) {
@@ -1226,8 +1290,8 @@ function openCollection() {
 // little 3D pictures of each item (black silhouettes until you find it)
 let thumbR = null, thumbScene, thumbCam;
 const thumbCache = {};
-function thumb(id, locked) {
-  const key = id + (locked ? ':l' : '');
+function thumb(id, locked, muts = []) {
+  const key = id + (locked ? ':l' : '') + muts.join(',');
   if (thumbCache[key]) return thumbCache[key];
   if (!thumbR) {
     thumbR = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -1242,7 +1306,7 @@ function thumb(id, locked) {
     thumbCam = new THREE.PerspectiveCamera(30, 1, 0.01, 10);
     thumbCam.position.set(0.35, 0.45, 0.95); thumbCam.lookAt(0, 0, 0);
   }
-  const m = makeFindMesh(id, [], 0.42);
+  const m = makeFindMesh(id, muts, 0.42);
   m.rotation.y = -0.5;
   if (locked) m.traverse(o => { if (o.isMesh) o.material = new THREE.MeshBasicMaterial({ color: 0x0b0a08 }); });
   thumbScene.add(m);
