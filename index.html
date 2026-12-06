@@ -110,11 +110,12 @@ body.busy #side,body.busy #hud{opacity:0;pointer-events:none}
 #miniTier{font-size:13px;color:#cfc9bb;font-weight:600}
 #miniSub{font-size:13px;color:#cfc9bb;margin-top:-6px}
 #miniBar{position:relative;height:46px;border-radius:12px;background:linear-gradient(#3a2a1b,#2a1e13);overflow:hidden;box-shadow:inset 0 2px 8px rgba(0,0,0,.5)}
-#miniZone{position:absolute;top:0;bottom:0;left:40%;width:20%;background:rgba(106,190,90,.55);border-left:2px solid #8fe07a;border-right:2px solid #8fe07a;transition:background .1s}
+#miniZone{position:absolute;top:0;bottom:0;left:40%;width:20%;background:rgba(106,190,90,.55);border-left:2px solid #8fe07a;border-right:2px solid #8fe07a;transition:background .1s;will-change:left}
+#miniMark{will-change:left}
 #miniZone.hit{background:rgba(120,230,100,.8)}
 #miniMark{position:absolute;top:-4px;bottom:-4px;width:4px;margin-left:-2px;left:50%;background:#fff;border-radius:2px;box-shadow:0 0 10px rgba(255,255,255,.8)}
 #miniProg{height:10px;border-radius:5px;background:rgba(255,255,255,.1);overflow:hidden}
-#miniFill{height:100%;width:30%;background:linear-gradient(90deg,#e9c46a,#f4a261);transition:width .08s linear}
+#miniFill{height:100%;width:30%;background:linear-gradient(90deg,#e9c46a,#f4a261)}
 
 /* Find card extras */
 #fMuts{display:flex;flex-wrap:wrap;gap:6px}
@@ -238,7 +239,7 @@ body.busy #side,body.busy #hud{opacity:0;pointer-events:none}
 
 <div id="mini" class="glass">
   <div id="miniHead"><div id="miniTitle">Dig it out!</div><div id="miniTier"></div></div>
-  <div id="miniSub">Drag to keep the white line on the green.</div>
+  <div id="miniSub">Slide your finger left and right to keep the white line on the green.</div>
   <div id="miniBar"><div id="miniZone"></div><div id="miniMark"></div></div>
   <div id="miniProg"><div id="miniFill"></div></div>
 </div>
@@ -268,7 +269,7 @@ body.busy #side,body.busy #hud{opacity:0;pointer-events:none}
 <script>
 // Always pick up the newest version: check for an updated service worker
 // on every launch and reload once when it takes over.
-window.APP_VERSION = '7';
+window.APP_VERSION = '8';
 document.getElementById('ver').textContent = window.APP_VERSION;
 if ('serviceWorker' in navigator) {
   let reloaded = false;
@@ -276,6 +277,6 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 }
 </script>
-<script type="module" src="js/game.js?v=7"></script>
+<script type="module" src="js/game.js?v=8"></script>
 </body>
 </html>

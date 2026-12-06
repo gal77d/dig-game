@@ -640,7 +640,7 @@ function poseShovel(dt) {
 // The rarer the find, the narrower and faster the green zone.
 const MAT_TO_RAR = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'mythic'];
 let currentMat = null, currentQty = 0;
-const mini = { zone: 0.5, zoneTarget: 0.5, nextMove: 0, mark: 0.5, markTarget: 0.5, prog: 0.3, t: 0, cfg: null, wasIn: false };
+const mini = { zone: 0.5, zoneVel: 0, zoneTarget: 0.5, nextMove: 0, mark: 0.5, markTarget: 0.5, prog: 0.3, t: 0, cfg: null, wasIn: false };
 let currentMuts = [];
 let currentValue = 0;
 
@@ -662,7 +662,7 @@ function startDig(item) {
   const base = RARITY[currentFind.rar];
   const hard = 1 + currentMuts.length * 0.12;
   mini.cfg = { zone: Math.min(0.6, base.zone / hard * (1 + det.zone)), speed: base.speed * hard, every: base.every / hard, fill: base.fill, drain: base.drain * hard };
-  mini.zone = mini.zoneTarget = 0.5; mini.mark = mini.markTarget = 0.5;
+  mini.zone = mini.zoneTarget = 0.5; mini.zoneVel = 0; mini.mark = mini.markTarget = 0.5; drag = null;
   mini.prog = 0.3; mini.t = 0; mini.nextMove = 0;
   $('miniZone').style.width = (mini.cfg.zone * 100) + '%';
   $('miniTier').textContent = currentFind === BATTERY ? 'Something small' : (currentFind.rar === 'junk' || currentFind.rar === 'common' ? 'Easy dig' : currentFind.rar === 'uncommon' || currentFind.rar === 'rare' ? 'Tricky dig' : 'Very hard dig!');
@@ -688,10 +688,13 @@ function updateMinigame(dt, now) {
     mini.zoneTarget = half + Math.random() * (1 - c.zone);
     mini.nextMove = mini.t + c.every * (0.6 + Math.random() * 0.8);
   }
-  const dz = mini.zoneTarget - mini.zone;
-  mini.zone += Math.sign(dz) * Math.min(Math.abs(dz), c.speed * dt);
-  // your line follows your finger with a little lag
-  mini.mark += (mini.markTarget - mini.mark) * Math.min(1, dt * 12);
+  // the green glides: it speeds up and slows down smoothly instead of snapping
+  const acc = (mini.zoneTarget - mini.zone) * 9 - mini.zoneVel * 4.5;
+  mini.zoneVel += acc * dt;
+  mini.zoneVel = Math.max(-c.speed, Math.min(c.speed, mini.zoneVel));
+  mini.zone = Math.max(c.zone / 2, Math.min(1 - c.zone / 2, mini.zone + mini.zoneVel * dt));
+  // your line follows your finger smoothly
+  mini.mark += (mini.markTarget - mini.mark) * (1 - Math.exp(-dt * 22));
 
   const inside = Math.abs(mini.mark - mini.zone) <= c.zone / 2;
   if (mini.t > 0.6) mini.prog += (inside ? c.fill : -c.drain) * dt;
@@ -719,13 +722,21 @@ function lostIt() {
   setTimeout(backToSearch, 1500);
 }
 // finger / mouse moves your line
-function miniPointer(e) {
+// Slide your finger anywhere: the line moves with your finger's movement,
+// like dragging a slider. Touching the screen never makes it jump.
+let drag = null;
+window.addEventListener('pointerdown', e => {
   if (state !== 'dig') return;
-  const r = $('miniBar').getBoundingClientRect();
-  mini.markTarget = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
-}
-window.addEventListener('pointerdown', miniPointer);
-window.addEventListener('pointermove', miniPointer);
+  drag = { id: e.pointerId, x: e.clientX, mark: mini.markTarget };
+});
+window.addEventListener('pointermove', e => {
+  if (state !== 'dig' || !drag || e.pointerId !== drag.id) return;
+  const w = $('miniBar').getBoundingClientRect().width;
+  mini.markTarget = Math.max(0, Math.min(1, drag.mark + (e.clientX - drag.x) / w * 1.15));
+});
+const endDrag = e => { if (drag && e.pointerId === drag.id) drag = null; };
+window.addEventListener('pointerup', endDrag);
+window.addEventListener('pointercancel', endDrag);
 
 function startReveal() {
   state = 'reveal';
