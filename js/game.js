@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=14';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=14';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=14';
-import { Retargeter } from './retarget.js?v=14';
-import { Arena } from './arena.js?v=14';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=14';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=14';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=15';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=15';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel } from './forge.js?v=15';
+import { Retargeter } from './retarget.js?v=15';
+import { Arena } from './arena.js?v=15';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=15';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=15';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -226,7 +226,7 @@ function tweakStyle() {
 // So you and your friends see the same things in the same places, and each of
 // you can dig up your own copy. What you already dug is remembered on your phone.
 // =====================================================================
-const CELL = 50;                       // metres
+const CELL = 35;                       // metres
 const DENSITY = 0.22;                  // chance a cell has something at a given time
 const SCAN_RADIUS = 320;
 const M_PER_DEG_LAT = 110540, M_PER_DEG_LON = 111320 * Math.cos(toRad(31.5));   // fixed for everyone
@@ -250,8 +250,8 @@ function markDug(id) {
 }
 
 function cellItem(cx, cy, tSec) {
-  // each cell refreshes on its own rhythm (20–40 min), so things keep appearing
-  const period = 1200 + h32(cx, cy, 11) % 1200;
+  // each cell refreshes on its own rhythm (10–20 min), so things keep appearing
+  const period = 600 + h32(cx, cy, 11) % 600;
   const phase = h32(cx, cy, 12) % period;
   const win = Math.floor((tSec + phase) / period);
   const seed = h32(cx, cy, win);
