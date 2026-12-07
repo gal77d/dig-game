@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=31';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=31';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=31';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=31';
-import { Retargeter } from './retarget.js?v=31';
-import { Arena } from './arena.js?v=31';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=31';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=31';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=32';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=32';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=32';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=32';
+import { Retargeter } from './retarget.js?v=32';
+import { Arena } from './arena.js?v=32';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=32';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=32';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -953,7 +953,10 @@ function poseShovel(dt) {
 const MAT_TO_RAR = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'mythic', 'mythic', 'mythic', 'mythic'];
 let currentMat = null, currentQty = 0, currentMatMut = null;
 const mini = { zone: 0.5, zoneVel: 0, zoneTarget: 0.5, nextMove: 0, mark: 0.5, markTarget: 0.5, prog: 0.3, t: 0, cfg: null, wasIn: false };
-let currentMuts = [], currentCmut = null;
+let currentMuts = [], currentCmut = null, currentLucky = false;
+// Detector luck: a small personal chance that what you dig comes out ONE level better.
+// About 2% for each point of luck, at most 12%.
+const luckUp = det => Math.min(0.12, (det.luck || 0) * 0.02);
 let currentValue = 0;
 
 function startDig(item) {
@@ -962,7 +965,7 @@ function startDig(item) {
   digPhase = 0; digAnimating = false;
   // decide now what is down there, so the minigame matches its rarity
   const det = currentDetector();
-  currentMat = null; currentMatMut = null;
+  currentMat = null; currentMatMut = null; currentLucky = false;
   const sd = item.seed || Math.floor(Math.random() * 1e9);
   if (item.kind === 'battery') { currentFind = BATTERY; currentMuts = []; }
   else if (item.kind === 'material') {
@@ -970,9 +973,26 @@ function startDig(item) {
     seeded(sd, () => { currentMat = rollMaterial(0); currentQty = rollQuantity(currentMat); currentMatMut = rollMatMutation(sharedStorm()); });
     // your detector's luck gives you extra units of the same material
     currentQty = Math.max(currentQty, Math.round(currentQty * (1 + det.luck * 0.5)));
+    // ...and a small personal chance to find it one level better (never more than one level)
+    if (currentMat.tier < 9 && Math.random() < luckUp(det)) {
+      const t = currentMat.tier + 1;
+      const pool = MATERIALS.filter(m => m.tier === t && m.base === currentMat.base);
+      const list = pool.length ? pool : MATERIALS.filter(m => m.tier === t);
+      let q = Math.random() * list.reduce((a, m) => a + m.weight, 0);
+      currentMat = list.find(m => (q -= m.weight) <= 0) || list[0];
+      currentQty = Math.max(1, Math.round(currentQty * 0.6));
+      currentLucky = true;
+    }
     currentFind = { rar: MAT_TO_RAR[currentMat.tier] };
     currentMuts = [];
-  } else { seeded(sd, () => { currentFind = pickFind(0); currentMuts = rollMutations(sharedStorm()); currentCmut = rollMatMutation(sharedStorm()); }); }
+  } else {
+    seeded(sd, () => { currentFind = pickFind(0); currentMuts = rollMutations(sharedStorm()); currentCmut = rollMatMutation(sharedStorm()); });
+    const ri = TIERS.indexOf(currentFind.rar);
+    if (ri < TIERS.length - 1 && Math.random() < luckUp(det)) {
+      const list = FINDS.filter(f => f.rar === TIERS[ri + 1]);
+      if (list.length) { currentFind = list[Math.floor(Math.random() * list.length)]; currentLucky = true; }
+    }
+  }
   if (item.kind !== 'find') currentCmut = null;
   currentValue = currentFind === BATTERY || currentMat ? 0 : valueOf(currentFind, currentMuts);
   const base = RARITY[currentFind.rar];
@@ -1091,7 +1111,7 @@ function showFound() {
   if (currentCmut) save.seenMut[currentCmut] = 1, persist();
   updateCount();
   $('panel').style.display = 'none';
-  $('fRar').textContent = RARITY[f.rar].label + (isNew ? ' · NEW' : '');
+  $('fRar').textContent = RARITY[f.rar].label + (isNew ? ' · NEW' : '') + (currentLucky ? ' · LUCKY ⬆' : '');
   $('fRar').style.background = RARITY[f.rar].color;
   $('fName').textContent = (currentMuts.length ? currentMuts.map(m => MUT[m].label).join(' ') + ' ' : '') + f.name;
   $('fPeriod').textContent = f.period;
@@ -1484,7 +1504,7 @@ function showMaterialCard() {
     bonus = ' · Boss loot: ' + extra.join(', ');
   }
   $('panel').style.display = 'none';
-  $('fRar').textContent = (f.boss ? 'Boss loot · ' : '') + MAT_TIERS[m.tier].label + ' material';
+  $('fRar').textContent = (f.boss ? 'Boss loot · ' : '') + MAT_TIERS[m.tier].label + ' material' + (!f.boss && currentLucky ? ' · LUCKY ⬆' : '');
   $('fRar').style.background = MAT_TIERS[m.tier].color;
   $('fName').textContent = (mut ? mut.label + ' ' : '') + m.name;
   $('fPeriod').textContent = `×${f.qty} added to your materials · power ×${m.mult}`;
@@ -2030,5 +2050,5 @@ function equipDetector(d) {
   toast(`Equipped: ${d.name}`);
 }
 
-window.__game = { tapMarker, get bosses() { return bosses; }, startBossFight, useAbility, get stormOn() { return stormOn(); }, get revealed() { return revealed; },  get save() { return save; }, addMaterial, get fight() { return fight; }, get items() { return items; }, get map() { return map; }, get state() { return state; }, get player() { return player; }, set player(p) { player = p; }, startDig, get dug() { return [currentMat && currentMat.name, currentQty, currentMatMut, currentFind && currentFind.name, currentMuts.join(), currentCmut]; }, get bones() { return bones; } };
+window.__game = { tapMarker, get bosses() { return bosses; }, startBossFight, useAbility, get stormOn() { return stormOn(); }, get revealed() { return revealed; },  get save() { return save; }, addMaterial, get fight() { return fight; }, get items() { return items; }, get map() { return map; }, get state() { return state; }, get player() { return player; }, set player(p) { player = p; }, startDig, get dug() { return [currentMat && currentMat.name, currentQty, currentMatMut, currentFind && currentFind.name, currentMuts.join(), currentCmut, currentLucky]; }, get bones() { return bones; } };
 
