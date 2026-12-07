@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=34';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=34';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=34';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=34';
-import { Retargeter, clean as boneKey } from './retarget.js?v=34';
-import { Arena } from './arena.js?v=34';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=34';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=34';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=35';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=35';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=35';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=35';
+import { Retargeter, clean as boneKey } from './retarget.js?v=35';
+import { Arena } from './arena.js?v=35';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=35';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=35';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -704,17 +704,23 @@ function dressHero(root) {
 // Your character is kept on the phone in a browser cache (more reliable on iPhone than IndexedDB).
 const HERO_KEY = './__my-hero.glb';
 const withTimeout = (p, ms, v) => Promise.race([p, new Promise(r => setTimeout(() => r(v), ms))]);
+// Only a quick check for "is there a saved character" has a time limit. Reading a big file
+// on a cold start can take a while on a phone, so once we know there is one we wait for it.
 async function charGet() {
   if (!('caches' in window)) return null;
-  return withTimeout((async () => {
-    try { const c = await caches.open('relic-hero'); const r = await c.match(HERO_KEY); return r ? await r.arrayBuffer() : null; } catch (e) { return null; }
-  })(), 2500, null);
+  let has = false; try { has = localStorage.getItem('hasHero') === '1'; } catch (e) {}
+  const res = await withTimeout((async () => { try { const c = await caches.open('relic-hero'); return (await c.match(HERO_KEY)) || null; } catch (e) { return null; } })(), has ? 20000 : 2500, null);
+  if (!res) return null;
+  try { return await withTimeout(res.arrayBuffer(), 30000, null); } catch (e) { return null; }
 }
 async function charPut(buf) {
   if (!('caches' in window)) throw new Error('This browser cannot store files');
   const c = await caches.open('relic-hero');
   if (buf) await c.put(HERO_KEY, new Response(buf, { headers: { 'Content-Type': 'model/gltf-binary' } }));
   else await c.delete(HERO_KEY);
+  try { localStorage.setItem('hasHero', buf ? '1' : '0'); } catch (e) {}
+  // ask the phone not to clear our saved data
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 }
 let customHero = false;
 // a custom model may face the other way: decide from where its left arm is

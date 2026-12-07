@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { Retargeter, clean as boneKey } from './retarget.js?v=34';
-import { fbm, makeRockTextures, displace, glowSprite } from './proc.js?v=34';
+import { Retargeter, clean as boneKey } from './retarget.js?v=35';
+import { fbm, makeRockTextures, displace, glowSprite } from './proc.js?v=35';
 
 // =====================================================================
 // The Pit: the fight moves to an underground cave with its own camera,
