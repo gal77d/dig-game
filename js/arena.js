@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { Retargeter, clean as boneKey } from './retarget.js?v=38';
-import { fbm, makeRockTextures, displace, glowSprite } from './proc.js?v=38';
+import { Retargeter, clean as boneKey } from './retarget.js?v=39';
+import { fbm, makeRockTextures, displace, glowSprite } from './proc.js?v=39';
+import { MOVES, DEATHS, seq } from './skills.js?v=39';
 
 // =====================================================================
 // The Pit: the fight moves to an underground cave with its own camera,
@@ -58,7 +59,9 @@ export class Arena {
     this.buildHero(heroGltf, animsGltf, makeShovel, dressHero);
     this.active = false;
     this.time = 0; this.shake = 0; this.slow = 1; this.slowT = 0;
-    this.fx = [];
+    this.fx = []; this.timers = []; this.ticks = []; this.debris = [];
+    // extra light for special moves and deaths, so they read well
+    this.fxLight = new THREE.PointLight(0xffffff, 0, 14, 1.4); this.scene.add(this.fxLight);
   }
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
@@ -218,6 +221,7 @@ export class Arena {
     const sc = (1.0 + m.tier * 0.13) * (boss ? 1.55 : 1);
     g.scale.setScalar(sc);
     g.userData = { armL, armR, legL, legR, torso, head, rock, base: sc, eyeGlow, em0: rock.emissive.clone() };
+    this.mScale = sc;
     g.position.set(0, -3.5, -3.2);
     this.monster = g; this.scene.add(g);
     this.rim.color.copy(eyeC); this.rim.intensity = 30;
@@ -233,7 +237,7 @@ export class Arena {
     this.boss = !!boss;
     this.canvas.style.display = 'block';
     this.active = true;
-    this.intro = 0; this.act = { type: 'idle', t: 0 };
+    this.intro = 0; this.act = { type: 'idle', t: 0 }; this.death = null; this.dying = null; this.timeStop = false;
     this.heroRoot.position.set(0, 0, 3.2);
     this.fade.style.opacity = 0;
   }
@@ -243,7 +247,10 @@ export class Arena {
     this.active = false;
     this.canvas.style.display = 'none';
     if (this.monster) { this.scene.remove(this.monster); this.monster = null; }
-    this.fx.forEach(f => this.scene.remove(f.o)); this.fx = [];
+    this.fx.forEach(f => f.o && this.scene.remove(f.o)); this.fx = [];
+    this.debris.forEach(d => this.scene.remove(d.o)); this.debris = [];
+    if (this.halves) { this.halves.forEach(H => this.scene.remove(H.h)); this.halves = null; }
+    this.timers = []; this.ticks = []; this.frozenArcs = []; this.death = null; this.dying = null; this.grey(false); this.skillTrail = null;
     this.nums.innerHTML = '';
     this.fade.style.opacity = 0;
   }
@@ -264,12 +271,6 @@ export class Arena {
       if (armorColor) { o.material.color.set(armorColor); o.material.metalness = armorMetal ? 0.85 : 0.1; o.material.roughness = armorMetal ? 0.32 : 0.7; }
       else { o.material.color.copy(O.c); o.material.metalness = O.m; o.material.roughness = O.r; }
     });
-  }
-  // special attack from a mutation
-  skill(name, color, hits, dmg, icon) {
-    this.act = { type: 'skill', t: 0, hits, dmg, color: new THREE.Color(color), done: 0 };
-    this.banner(`${icon} ${name}`, color);
-    this.beep(660, 0.25, 0.2, 'sawtooth'); setTimeout(() => this.beep(990, 0.3, 0.18, 'triangle'), 120);
   }
   banner(text, color) {
     const el = document.createElement('div');
@@ -293,22 +294,14 @@ export class Arena {
   }
 
   // ---------- events from the fight ----------
-  attack(perfect, dmg) { this.act = { type: 'attack', t: 0, perfect, dmg, hitDone: false }; }
-  miss() { this.act = { type: 'whiff', t: 0 }; }
-  dodge(dir) { this.act = { type: 'dodge', t: 0, dir }; this.beep(500, 0.12, 0.1, 'triangle'); }
+  attack(perfect, dmg) { if (this.inSkill()) return; this.act = { type: 'attack', t: 0, perfect, dmg, hitDone: false }; }
+  miss() { if (this.inSkill()) return; this.act = { type: 'whiff', t: 0 }; }
+  dodge(dir) { if (this.inSkill()) return; this.act = { type: 'dodge', t: 0, dir }; this.beep(500, 0.12, 0.1, 'triangle'); }
   hurt(dmg) {
-    this.shake = 0.6; this.act = { type: 'hurt', t: 0 };
+    this.shake = 0.6; if (!this.inSkill()) this.act = { type: 'hurt', t: 0 };
     this.number('-' + dmg, this.heroRoot.position.clone().add(new THREE.Vector3(0, 2.1, 0)), '#ff6b6b');
     this.burst(this.heroRoot.position.clone().add(new THREE.Vector3(0, 1.3, 0)), 0xff3b3b, 18, 2.5);
   }
-  die() {
-    this.dying = 0; this.slow = 0.25; this.slowT = 1.1; this.shake = 0.8;
-    const m = this.monster;
-    this.burst(m.position.clone().add(new THREE.Vector3(0, 1.6, 0)), m.userData.rock.color.getHex(), 60, 6, true);
-    this.burst(m.position.clone().add(new THREE.Vector3(0, 1.6, 0)), 0xffffff, 30, 4);
-    this.flash = 1;
-  }
-
   // ---------- effects ----------
   burst(at, color, n, speed, chunks = false) {
     const mat = chunks ? new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.3, flatShading: true }) : null;
@@ -333,13 +326,492 @@ export class Arena {
     this.fx.push({ dom: el, at: at.clone(), life: 0.9, max: 0.9 });
   }
 
+  // =====================================================================
+  // Special attacks: each mutation family has its own move (see skills.js)
+  // =====================================================================
+  v(x, y, z) { return new THREE.Vector3(x, y, z); }
+  inSkill() { return this.act && this.act.type === 'skill'; }
+  mCenter() {
+    if (this.monster) this._lastC = this.monster.position.clone().add(new THREE.Vector3(0, 1.5 * this.monster.userData.base, 0.5));
+    return (this._lastC || new THREE.Vector3(0, 1.5, -2.7)).clone();
+  }
+  mPos() { const c = this.mCenter(); return new THREE.Vector3(c.x, 0, c.z - 0.5); }
+  tipPos() { return (this.tip || this.heroRoot.position.clone().add(new THREE.Vector3(0, 1.6, -1))).clone(); }
+  after(sec, fn) { this.timers.push({ at: this.time + sec, fn }); }
+  every(sec, fn) { this.ticks.push({ until: this.time + sec, fn }); }
+  addFx(o, life, opts = {}) { this.scene.add(o); const e = { o, life, max: life, ...opts }; this.fx.push(e); return e; }
+  sprite(color, size, at, life, opts = {}) { const o = glowSprite(typeof color === 'number' ? '#' + new THREE.Color(color).getHexString() : color, size); o.position.copy(at); return this.addFx(o, life, { kind: 'fade', ...opts }); }
+  addMat(color, op = 0.9) { return new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }); }
+
+  // starts a special attack. o: {fam, name, color, icon, hits, dmg, lethal}, cb runs when the damage lands
+  skill(o, cb) {
+    const mv = MOVES[o.fam] || MOVES.crit;
+    const a = { type: 'skill', t: 0, ...o, color: new THREE.Color(o.color), done: 0, cb, cbDone: false, mv };
+    a.dur = typeof mv.dur === 'function' ? mv.dur(a) : mv.dur;
+    a.keys = typeof mv.keys === 'function' ? mv.keys(a) : mv.keys;
+    a.ev = (typeof mv.ev === 'function' ? mv.ev(a) : mv.ev).map(([at, fn]) => ({ at, fn, done: false }));
+    a.impacts = o.fam === 'multi' || o.fam === 'star' ? o.hits : 1;
+    if (mv.trail) this.skillTrail = mv.trail;
+    this.act = a;
+    this.fxLight.color.set(o.color); this.fxLight.intensity = 40;
+    this.banner(`${o.icon} ${o.name}`, o.color);
+    this.beep(660, 0.25, 0.2, 'sawtooth'); setTimeout(() => this.beep(990, 0.3, 0.18, 'triangle'), 120);
+  }
+  impact(a, o = {}) {
+    if (!this.monster) { if (!a.cbDone && ++a.done >= a.impacts) { a.cbDone = true; a.cb && a.cb(); } return; }
+    a.done++;
+    const u = this.monster.userData; u.hitT = Math.max(u.hitT || 0, 0.2);
+    const at = this.mCenter().add(new THREE.Vector3((Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.4, 0.1));
+    const c = o.color != null ? o.color : a.color.getHex();
+    this.burst(at, c, 26, 5); this.burst(at, 0xffffff, 10, 3);
+    this.burst(at, u.rock.color.getHex(), o.chunks || 6, 3, true);
+    this.number(String(Math.round(a.dmg / a.impacts)), at.clone().add(new THREE.Vector3(0, 0.7, 0)), '#' + new THREE.Color(c).getHexString());
+    this.shake = Math.max(this.shake, o.shake != null ? o.shake : 0.55);
+    this.flash = Math.max(this.flash || 0, o.flash || 0.3);
+    if (this.slow > 0.4) { this.slow = 0.4; this.slowT = 0.12; }
+    this.beep(260 + a.done * 110, 0.14, 0.22, 'square');
+    if (a.done >= a.impacts && !a.cbDone) { a.cbDone = true; a.cb && a.cb(); }
+  }
+  tipGlow(color, life) {
+    this.every(life, () => { if (Math.random() < 0.7) this.sprite(color, 0.35 + Math.random() * 0.3, this.tipPos().add(new THREE.Vector3((Math.random() - 0.5) * 0.2, (Math.random() - 0.5) * 0.2, 0)), 0.35, { v: new THREE.Vector3(0, 0.6, 0) }); });
+  }
+  heroGlow(color) {
+    this.sprite(color, 3.2, this.heroRoot.position.clone().add(new THREE.Vector3(0, 1.1, 0)), 1.0, { grow: 0.6 });
+    for (let i = 0; i < 16; i++) this.sprite(color, 0.25, this.heroRoot.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.2, Math.random() * 0.4, (Math.random() - 0.5) * 1.2)), 1.0, { v: new THREE.Vector3(0, 1.5 + Math.random(), 0) });
+  }
+  spikes(color, n, radius, h, ice) {
+    const mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: ice ? 0.6 : 0.15, roughness: ice ? 0.15 : 0.7, metalness: ice ? 0.1 : 0, transparent: ice, opacity: ice ? 0.85 : 1, flatShading: true });
+    const c = this.monster ? this.monster.position : new THREE.Vector3(0, 0, -3.2), sc = this.monster ? this.monster.userData.base : 1;
+    for (let i = 0; i < n; i++) {
+      const hh = h * Math.sqrt(sc) * (0.5 + Math.random() * 0.7);
+      const g = new THREE.ConeGeometry(0.1 + Math.random() * 0.12 * sc, hh, 6); g.translate(0, hh / 2, 0);
+      const cone = new THREE.Mesh(g, mat); cone.castShadow = true;
+      const ang = (i / n) * Math.PI * 2 + Math.random() * 0.3, r = radius * sc * (0.55 + Math.random() * 0.5);
+      cone.position.set(c.x + Math.cos(ang) * r, 0, c.z + Math.sin(ang) * r * 0.8);
+      cone.rotation.set(Math.sin(ang) * 0.35, 0, -Math.cos(ang) * 0.35);
+      this.addFx(cone, 1.6, { kind: 'spike', delay: Math.random() * 0.12 });
+    }
+    this.burst(c.clone().add(new THREE.Vector3(0, 0.3, 0)), color, 30, 4);
+    this.beep(ice ? 1500 : 200, 0.3, 0.18, ice ? 'triangle' : 'sawtooth');
+  }
+  iceLine() {
+    const from = this.heroRoot.position.clone(), to = this.monster ? this.monster.position.clone() : new THREE.Vector3(0, 0, -3.2);
+    const mat = new THREE.MeshStandardMaterial({ color: 0xbfeaff, emissive: 0x7fd0ff, emissiveIntensity: 0.6, roughness: 0.1, transparent: true, opacity: 0.85, flatShading: true });
+    for (let i = 1; i <= 8; i++) this.after(i * 0.04, () => {
+      const p = from.clone().lerp(to, i / 9);
+      for (let j = 0; j < 2; j++) {
+        const hh = 0.4 + i * 0.12 + Math.random() * 0.3; const g = new THREE.ConeGeometry(0.09 + Math.random() * 0.06, hh, 5); g.translate(0, hh / 2, 0);
+        const cone = new THREE.Mesh(g, mat); cone.position.set(p.x + (Math.random() - 0.5) * 0.6, 0, p.z); cone.rotation.set(-0.3 + Math.random() * 0.2, 0, (Math.random() - 0.5) * 0.5);
+        this.addFx(cone, 1.4, { kind: 'spike' });
+      }
+      this.burst(p.clone().add(new THREE.Vector3(0, 0.2, 0)), 0xdff6ff, 6, 2);
+    });
+  }
+  fireRing() {
+    const c = this.monster ? this.monster.position.clone() : new THREE.Vector3(0, 0, -3.2), sc = this.monster ? this.monster.userData.base : 1;
+    this.shock(c, 0xff7a2f);
+    for (let i = 0; i < 36; i++) {
+      const ang = i / 36 * Math.PI * 2, r = 1.3 * sc;
+      this.sprite(i % 3 ? 0xff7a2f : 0xffd166, 0.7 + Math.random() * 0.5, c.clone().add(new THREE.Vector3(Math.cos(ang) * r, 0.2, Math.sin(ang) * r)), 0.9, { v: new THREE.Vector3(0, 2.5 + Math.random() * 2, 0), grow: 0.5 });
+    }
+    this.every(0.8, () => this.sprite(Math.random() < 0.5 ? 0xff5a1f : 0xffb347, 0.6, c.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.6 * sc, Math.random() * 2 * sc, 0.3)), 0.5, { v: new THREE.Vector3(0, 2, 0) }));
+  }
+  boltPts(from, to, jag) {
+    const pts = [], n = 12;
+    for (let i = 0; i <= n; i++) { const p = from.clone().lerp(to, i / n); if (i && i < n) p.add(new THREE.Vector3((Math.random() - 0.5) * jag, (Math.random() - 0.5) * jag, (Math.random() - 0.5) * jag)); pts.push(p); }
+    return pts;
+  }
+  bolt(from, to, color) {
+    for (let k = 0; k < 2; k++) {
+      const geo = new THREE.BufferGeometry().setFromPoints(this.boltPts(from, to, 0.5));
+      this.addFx(new THREE.Line(geo, new THREE.LineBasicMaterial({ color: k ? 0xffffff : color, transparent: true, blending: THREE.AdditiveBlending })), 0.25, { kind: 'fade' });
+    }
+    const pts = this.boltPts(from, to, 0.3);
+    pts.forEach((p, i) => { if (i % 2 === 0) this.sprite(color, 0.7, p, 0.25); });
+    this.flash = Math.max(this.flash || 0, 0.5);
+    this.beep(1800, 0.06, 0.2, 'square'); this.beep(120, 0.4, 0.25, 'sawtooth');
+  }
+  boltSky(to, color) { this.bolt(to.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, 11, -1)), to, color); }
+  slashArc(color, rotZ, size, big, frozen) {
+    const m = new THREE.Mesh(new THREE.RingGeometry(size * 0.86, size, 48, 1, 0, Math.PI), this.addMat(color, 0.95));
+    m.position.copy(this.mCenter()).add(new THREE.Vector3(0, 0, 0.35));
+    m.quaternion.copy(this.camera.quaternion); m.rotateZ(rotZ);
+    if (big) { const m2 = new THREE.Mesh(new THREE.RingGeometry(size * 0.95, size * 1.05, 48, 1, 0, Math.PI), this.addMat(0xffffff, 0.9)); m.add(m2); }
+    const e = this.addFx(m, frozen ? 1e9 : big ? 0.7 : 0.45, { kind: 'fade', grow: frozen ? 0 : 1.2 });
+    if (frozen) (this.frozenArcs = this.frozenArcs || []).push(e);
+    this.beep(big ? 500 : 900, 0.1, 0.16, 'sawtooth');
+  }
+  releaseFrozen() { (this.frozenArcs || []).forEach(e => { e.life = 0.35; e.max = 0.35; e.grow = 2; }); this.frozenArcs = []; }
+  cloud(color) {
+    const c = this.mCenter();
+    for (let i = 0; i < 40; i++) this.sprite(color, 0.8 + Math.random() * 0.8, c.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 1.2)), 1.6, { v: new THREE.Vector3((Math.random() - 0.5) * 0.8, 0.3, (Math.random() - 0.5) * 0.8), grow: 0.5, op: 0.55 });
+  }
+  groundCrack() {
+    const c = this.monster ? this.monster.position.clone() : new THREE.Vector3(0, 0, -3.2);
+    const ring = new THREE.Mesh(new THREE.CircleGeometry(1.8, 32), new THREE.MeshBasicMaterial({ color: 0x050403, transparent: true, opacity: 0.75, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2; ring.position.set(c.x, 0.03, c.z + 0.4);
+    this.addFx(ring, 2.2, { kind: 'fade', op: 0.75 });
+    for (let i = 0; i < 6; i++) {
+      const ang = Math.random() * Math.PI * 2, L = 1.5 + Math.random() * 1.5;
+      const crack = new THREE.Mesh(new THREE.PlaneGeometry(0.08, L), this.addMat(0xff8a3d, 0.9));
+      crack.rotation.set(-Math.PI / 2, 0, ang); crack.position.set(c.x + Math.cos(ang) * L / 2, 0.04, c.z + 0.4 + Math.sin(ang) * L / 2);
+      this.addFx(crack, 1.8, { kind: 'fade' });
+    }
+    this.burst(c.clone().add(new THREE.Vector3(0, 0.2, 0.4)), 0x8a7258, 24, 5, true);
+  }
+  afterImages(color) {
+    const z0 = 3.2, z1 = 3.2 - 8.2;
+    for (let i = 0; i < 18; i++) this.sprite(color, 0.9 - i * 0.02, new THREE.Vector3(0, 1.0 + Math.random() * 0.4, z0 + (z1 - z0) * i / 17), 0.5 + i * 0.02, { op: 0.6 });
+    this.beep(1400, 0.15, 0.15, 'sawtooth');
+  }
+  drainOrbs(color, dur) {
+    this.every(dur, () => {
+      if (!this.monster || Math.random() < 0.4) return;
+      const from = this.mCenter().add(new THREE.Vector3((Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.4, 0));
+      const to = this.heroRoot.position.clone().add(new THREE.Vector3(0, 1.2, 0));
+      const o = glowSprite('#' + new THREE.Color(color).getHexString(), 0.35);
+      this.addFx(o, 0.55, { kind: 'seek', from, to, arc: 0.8 });
+    });
+  }
+  sever() {
+    const m = this.monster; if (!m) return;
+    const u = m.userData;
+    const key = !u.armR.userData.cut ? 'armR' : !u.armL.userData.cut ? 'armL' : null;
+    if (!key) return;
+    const arm = u[key];
+    m.updateMatrixWorld(true);
+    const wp = new THREE.Vector3(), wq = new THREE.Quaternion(), ws = new THREE.Vector3();
+    arm.matrixWorld.decompose(wp, wq, ws);
+    const localPos = arm.position.clone();
+    m.remove(arm); arm.position.copy(wp); arm.quaternion.copy(wq); arm.scale.copy(ws); this.scene.add(arm);
+    const sd = key === 'armR' ? 1 : -1;
+    this.debris.push({ o: arm, v: new THREE.Vector3(sd * 2.2, 3.2, 1.8), w: new THREE.Vector3(2.5, 1, sd * 3), ground: 0.25 * u.base });
+    const stub = new THREE.Group(); stub.position.copy(localPos); stub.userData = { el: new THREE.Group(), cut: true };
+    stub.add(stub.userData.el);
+    const lava = glowSprite('rgba(255,110,30,0.95)', 0.7); stub.add(lava);
+    m.add(stub); u[key] = stub;
+    this.burst(wp, 0xff6a1a, 30, 4); this.burst(wp, u.rock.color.getHex(), 14, 3, true);
+    this.beep(140, 0.35, 0.25, 'sawtooth');
+  }
+  mirrorDisc() {
+    const d = new THREE.Mesh(new THREE.CircleGeometry(1.1, 48), new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.05, transparent: true, opacity: 0.75, side: THREE.DoubleSide }));
+    const rim = new THREE.Mesh(new THREE.RingGeometry(1.05, 1.15, 48), this.addMat(0xe8f4ff, 0.9)); d.add(rim);
+    d.position.copy(this.heroRoot.position).add(new THREE.Vector3(0, 1.3, -0.9));
+    this.addFx(d, 0.9, { kind: 'fade', op: 0.75, spinZ: 6 });
+  }
+  shards(color, n) {
+    const mat = new THREE.MeshStandardMaterial({ color, metalness: 1, roughness: 0.05, emissive: color, emissiveIntensity: 0.4, side: THREE.DoubleSide });
+    for (let i = 0; i < n; i++) {
+      const s = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.35), mat);
+      const from = this.heroRoot.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.6, 0.8 + Math.random() * 1.2, -0.9));
+      const to = this.mCenter().add(new THREE.Vector3((Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 1.2, 0));
+      this.after(i * 0.02, () => this.addFx(s, 0.3, { kind: 'seek', from, to, arc: 0.2, spinZ: 20 }));
+    }
+    this.after(0.32, () => { this.burst(this.mCenter(), 0xffffff, 40, 5); this.beep(2200, 0.2, 0.15, 'triangle'); });
+  }
+  clocks(color) {
+    const c = this.mCenter();
+    for (let i = 0; i < 3; i++) {
+      const g = new THREE.Group();
+      g.add(new THREE.Mesh(new THREE.RingGeometry(1.4 + i * 0.5, 1.46 + i * 0.5, 64), this.addMat(color, 0.8)));
+      for (let k = 0; k < 12; k++) { const t = new THREE.Mesh(new THREE.PlaneGeometry(0.05, 0.22), this.addMat(color, 0.9)); const ang = k / 12 * Math.PI * 2; t.position.set(Math.cos(ang) * (1.3 + i * 0.5), Math.sin(ang) * (1.3 + i * 0.5), 0); t.rotation.z = ang + Math.PI / 2; g.add(t); }
+      g.position.copy(c); g.quaternion.copy(this.camera.quaternion);
+      this.addFx(g, 1.5, { kind: 'fade', spinZ: (i % 2 ? -1 : 1) * (0.6 + i * 0.4), group: true });
+    }
+    this.beep(880, 0.6, 0.12, 'sine'); this.beep(440, 0.9, 0.12, 'sine');
+  }
+  grey(on) { this.canvas.style.filter = on ? 'grayscale(1) contrast(1.2) brightness(0.9)' : ''; this.timeStop = on; }
+  meteor(color, cb) {
+    const to = this.mCenter().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, -0.2, 0));
+    const from = to.clone().add(new THREE.Vector3((Math.random() - 0.5) * 4, 11, 3 + Math.random() * 2));
+    const o = glowSprite('#' + new THREE.Color(color).getHexString(), 1.6);
+    this.addFx(o, 0.42, { kind: 'seek', from, to, trail: color, onEnd: () => {
+      this.burst(to, color, 36, 6); this.burst(to, 0xffffff, 14, 4); this.burst(to, 0x6a5a4a, 10, 4, true);
+      this.shock(new THREE.Vector3(to.x, 0, to.z), color); this.shake = Math.max(this.shake, 0.6); this.flash = Math.max(this.flash || 0, 0.4);
+      this.beep(90, 0.4, 0.28, 'sawtooth');
+      cb && cb();
+    } });
+    this.beep(1200, 0.35, 0.08, 'sine');
+  }
+  blackHole(dur, color, pull) {
+    const at = this.mCenter().add(new THREE.Vector3(0, 0.1, 0.9));
+    const g = new THREE.Group(); g.position.copy(at);
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.45, 24, 16), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+    const disk = new THREE.Mesh(new THREE.RingGeometry(0.55, 1.3, 64), this.addMat(color, 0.85));
+    const halo = glowSprite('#' + new THREE.Color(color).getHexString(), 3.2);
+    disk.rotation.x = -1.2; g.add(halo, disk, core);
+    const e = this.addFx(g, dur, { kind: 'hole', disk, group: true });
+    this.every(dur, () => {
+      for (let i = 0; i < 2; i++) {
+        const from = at.clone().add(new THREE.Vector3((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 3));
+        this.addFx(glowSprite(Math.random() < 0.5 ? '#ffffff' : '#' + new THREE.Color(color).getHexString(), 0.25), 0.5, { kind: 'seek', from, to: at.clone(), arc: 0 });
+      }
+      if (pull && this.monster) { this.monster.userData.pull = (this.monster.userData.pull || 0) + 0.004; }
+    });
+    this.after(dur, () => { if (this.monster) this.monster.userData.pull = 0; this.shock(new THREE.Vector3(at.x, 0, at.z), color); this.burst(at, color, 40, 6); });
+    this.beep(60, dur, 0.25, 'sawtooth');
+    return e;
+  }
+  breath(color, dur) {
+    this.every(dur, () => {
+      const tip = this.tipPos(), to = this.mCenter();
+      for (let i = 0; i < 4; i++) {
+        const dir = to.clone().sub(tip).normalize().add(new THREE.Vector3((Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.25, 0)).normalize();
+        this.sprite(Math.random() < 0.35 ? 0xffd166 : color, 0.45 + Math.random() * 0.4, tip, 0.55, { v: dir.multiplyScalar(9 + Math.random() * 3), grow: 2.5 });
+      }
+      if (Math.random() < 0.3) this.burst(to, 0xff7a2f, 4, 3);
+      this.shake = Math.max(this.shake, 0.2);
+    });
+    this.beep(70, dur, 0.22, 'sawtooth');
+  }
+  pillar(at, color, r, h, life) {
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.2, h, 32, 1, true), this.addMat(color, 0.7));
+    c.position.set(at.x, h / 2, at.z);
+    this.addFx(c, life, { kind: 'fade', op: 0.7, growX: 0.6 });
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.4, r * 0.5, h, 24, 1, true), this.addMat(0xffffff, 0.9));
+    core.position.copy(c.position); this.addFx(core, life * 0.8, { kind: 'fade', op: 0.9 });
+    for (let i = 0; i < 30; i++) this.sprite(color, 0.3, new THREE.Vector3(at.x + (Math.random() - 0.5) * r * 2, Math.random() * h * 0.6, at.z + (Math.random() - 0.5) * r * 2), life, { v: new THREE.Vector3(0, -3 - Math.random() * 3, 0) });
+    this.shock(new THREE.Vector3(at.x, 0, at.z), color);
+    this.beep(1046, 0.8, 0.14, 'triangle'); this.beep(1568, 0.8, 0.1, 'triangle');
+  }
+  rainbowRings() {
+    [0xff5d5d, 0xffb347, 0xfff27a, 0x7ee35a, 0x5fb3f0, 0xb57cff].forEach((col, i) => this.after(i * 0.07, () => {
+      const r = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.72, 48), this.addMat(col, 0.9));
+      r.rotation.x = -Math.PI / 2; r.position.copy(this.heroRoot.position).add(new THREE.Vector3(0, 0.2 + i * 0.3, 0));
+      this.addFx(r, 1.1, { kind: 'fade', grow: 1.6, v: new THREE.Vector3(0, 1.2, 0) });
+    }));
+  }
+
+  // =====================================================================
+  // Special deaths, when a mutation ability lands the killing blow
+  // =====================================================================
+  die(fam) {
+    const type = (fam && DEATHS[fam]) || 'default';
+    const m = this.monster;
+    if (!m) return 1;
+    this.death = { type, t: 0, fam, step: 0 };
+    this.dying = 0;
+    this.slow = 0.3; this.slowT = 0.9; this.shake = 0.8;
+    if (type === 'default') {
+      this.burst(m.position.clone().add(new THREE.Vector3(0, 1.6, 0)), m.userData.rock.color.getHex(), 60, 6, true);
+      this.burst(m.position.clone().add(new THREE.Vector3(0, 1.6, 0)), 0xffffff, 30, 4);
+      this.flash = 1;
+      return 2.3;
+    }
+    if (type === 'split' || type === 'splitDiag') this.startSplit(type === 'splitDiag');
+    if (type === 'scatter') this.startScatter();
+    if (type === 'suck') this.blackHole(1.6, fam === 'sing' ? 0xb07bff : 0x8a4dff, false);
+    if (type === 'ascend') this.pillar(m.position.clone(), 0xfff6b0, 1.4, 16, 2.2);
+    if (type === 'timefreeze') { this.grey(true); this.clocks(0xffd98a); }
+    if (type === 'blast') { this.flash = 1.2; }
+    return 3.4;
+  }
+  hideMonster() { if (this.monster) { this.scene.remove(this.monster); this.monster = null; } }
+  shatterNow(colors, n = 80) {
+    const c = this.mCenter();
+    colors.forEach(col => this.burst(c, col, Math.round(n / colors.length), 6, true));
+    this.burst(c, 0xffffff, 40, 6); this.shock(new THREE.Vector3(c.x, 0, c.z), colors[0]); this.flash = Math.max(this.flash || 0, 0.8); this.shake = 1;
+    this.beep(2400, 0.3, 0.18, 'triangle'); this.beep(180, 0.5, 0.25, 'sawtooth');
+    this.hideMonster();
+  }
+  startSplit(diag) {
+    const m = this.monster; this.renderer.localClippingEnabled = true;
+    m.updateMatrixWorld(true);
+    const n = diag ? new THREE.Vector3(1, 0.55, 0).normalize() : new THREE.Vector3(1, 0, 0);
+    const p0 = new THREE.Vector3(0, 1.4, 0);
+    this.halves = [1, -1].map(sgn => {
+      const h = m.clone(true);
+      const local = new THREE.Plane(n.clone().multiplyScalar(sgn), -n.dot(p0) * sgn);
+      const world = new THREE.Plane();
+      h.traverse(o => {
+        if (o.isMesh) { o.material = o.material.clone(); o.material.side = THREE.DoubleSide; o.material.clippingPlanes = [world]; o.material.clipShadows = true; }
+        if (o.isLight || o.isSprite) o.visible = false;
+      });
+      // glowing lava along the cut
+      for (let y = 0.2; y < 2.6; y += 0.22) { const s = glowSprite('rgba(255,110,30,0.95)', 0.5); s.position.set(diag ? (1.4 - y) * 0.55 : 0, y, 0.15); h.add(s); }
+      this.scene.add(h);
+      return { h, sgn, local, world };
+    });
+    m.visible = false;
+    this.burst(this.mCenter(), 0xff6a1a, 50, 6); this.flash = 1; this.slow = 0.12; this.slowT = 0.6;
+    this.beep(120, 0.6, 0.3, 'sawtooth'); this.beep(2200, 0.15, 0.15, 'square');
+  }
+  startScatter() {
+    const m = this.monster; m.updateMatrixWorld(true);
+    const ctr = m.position.clone().add(new THREE.Vector3(0, 1.4 * m.userData.base, 0));
+    [...m.children].forEach(ch => {
+      if (ch.isLight || ch.isSprite) { m.remove(ch); return; }
+      const wp = new THREE.Vector3(), wq = new THREE.Quaternion(), ws = new THREE.Vector3();
+      ch.matrixWorld.decompose(wp, wq, ws);
+      m.remove(ch); ch.position.copy(wp); ch.quaternion.copy(wq); ch.scale.copy(ws); this.scene.add(ch);
+      const v = wp.clone().sub(ctr).setY(0).normalize().multiplyScalar(2 + Math.random() * 3); v.y = 2 + Math.random() * 3; v.z += 1;
+      this.debris.push({ o: ch, v, w: new THREE.Vector3(Math.random() * 6 - 3, Math.random() * 6 - 3, Math.random() * 6 - 3), ground: 0.2, fade: 2.6 });
+    });
+    this.burst(ctr, m.userData.rock.emissive.getHex() || 0xff6a1a, 50, 6); this.flash = 0.8;
+    this.scene.remove(m); this.monster = null;
+    this.beep(160, 0.5, 0.3, 'sawtooth');
+  }
+  updateDeath(dt) {
+    const d = this.death; d.t += dt;
+    const m = this.monster, u = m && m.userData, t = d.t;
+    const lerpCol = (c, to, k) => u.rock.color.lerp(new THREE.Color(to), k);
+    switch (d.type) {
+      case 'default': {
+        const k = Math.min(1, t / 1.0);
+        if (m) { m.scale.setScalar(u.base * (1 - k * 0.9)); m.position.y = -k * 1.5; m.rotation.x = k * 0.6; u.rock.emissiveIntensity = 8 * (1 - k); }
+        if (k >= 1) this.hideMonster();
+        break;
+      }
+      case 'shatterIce': case 'shatterGlass': case 'timefreeze': {
+        const col = d.type === 'shatterIce' ? 0xbfeaff : d.type === 'shatterGlass' ? 0xf4fbff : 0x9a9a9a;
+        if (m) {
+          lerpCol(u, col, Math.min(1, dt * 4));
+          u.rock.emissive.set(d.type === 'timefreeze' ? 0x000000 : col); u.rock.emissiveIntensity = d.type === 'timefreeze' ? 0 : 1.5;
+          if (d.type === 'shatterIce' && !d.step) { d.step = 1; this.spikes(0xbfeaff, 16, 0.8, 2.8, true); }
+          m.position.x = (Math.random() - 0.5) * 0.05 * Math.min(1, t * 2);
+          if (t > (d.type === 'timefreeze' ? 1.3 : 0.7)) { if (d.type === 'timefreeze') this.grey(false); this.shatterNow([col, 0xffffff], 90); }
+        }
+        break;
+      }
+      case 'ash': {
+        if (m) {
+          u.rock.emissive.set(0xff5a10); u.rock.emissiveIntensity = 2 + Math.min(1, t) * 6;
+          lerpCol(u, 0x111111, Math.min(1, dt * 1.5));
+          if (Math.random() < 0.8) this.sprite(Math.random() < 0.5 ? 0xff5a1f : 0xffb347, 0.6, this.mCenter().add(new THREE.Vector3((Math.random() - 0.5) * 1.4, (Math.random() - 0.3) * 2, 0)), 0.6, { v: new THREE.Vector3(0, 2.5, 0) });
+          if (t > 1.2) {
+            const c = this.mCenter();
+            this.burst(c, 0x2a2522, 50, 3, true);
+            for (let i = 0; i < 60; i++) this.sprite('rgba(90,85,80,0.8)', 0.3 + Math.random() * 0.4, c.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 2.4, (Math.random() - 0.5) * 0.8)), 2.5, { v: new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.6 + Math.random() * 0.8, (Math.random() - 0.5) * 0.4) });
+            this.hideMonster(); this.beep(90, 0.8, 0.22, 'sawtooth');
+          }
+        }
+        break;
+      }
+      case 'zap': {
+        if (m) {
+          u.rock.emissive.set(Math.random() < 0.5 ? 0xffffff : 0xfff27a); u.rock.emissiveIntensity = 2 + Math.random() * 6;
+          m.position.x = (Math.random() - 0.5) * 0.15; m.rotation.z = (Math.random() - 0.5) * 0.1;
+          if (Math.random() < 0.25) { const c = this.mCenter(); this.bolt(c.clone().add(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 2, 1)), c, 0xfff27a); }
+          if (t > 1.0) { const c = this.mCenter(); this.burst(c, 0xfff27a, 70, 7); this.burst(c, 0xffffff, 40, 5); this.burst(c, 0x1a1a1a, 30, 5, true); this.flash = 1.2; this.hideMonster(); }
+        }
+        break;
+      }
+      case 'melt': {
+        if (m) {
+          const k = Math.min(1, t / 1.6);
+          m.scale.set(u.base * (1 + k * 0.7), u.base * Math.max(0.03, 1 - k), u.base * (1 + k * 0.7));
+          lerpCol(u, 0x4caf50, Math.min(1, dt * 2)); u.rock.emissive.set(0x7ee35a); u.rock.emissiveIntensity = 1.5;
+          if (!d.puddle) { d.puddle = new THREE.Mesh(new THREE.CircleGeometry(1, 40), new THREE.MeshStandardMaterial({ color: 0x3f9a3a, emissive: 0x2f7a2a, emissiveIntensity: 0.6, roughness: 0.1, transparent: true, opacity: 0.9 })); d.puddle.rotation.x = -Math.PI / 2; d.puddle.position.set(m.position.x, 0.03, m.position.z); this.addFx(d.puddle, 4, { kind: 'fade', op: 0.9, after: 2.5 }); }
+          d.puddle.scale.setScalar(0.3 + k * 2.2 * u.base);
+          if (Math.random() < 0.4) this.sprite(0x7ee35a, 0.4, this.mCenter().add(new THREE.Vector3((Math.random() - 0.5) * 2, -1, 0)), 0.8, { v: new THREE.Vector3(0, 1, 0) });
+          if (k >= 1) this.hideMonster();
+        }
+        break;
+      }
+      case 'split': case 'splitDiag': {
+        for (const H of this.halves || []) {
+          const k = Math.min(1, t / 1.6);
+          H.h.position.x = H.sgn * (0.2 + k * 1.3);
+          H.h.rotation.z = -H.sgn * k * 1.1;
+          H.h.position.y = -Math.max(0, t - 1.6) * 0.8;
+          H.h.updateMatrixWorld(true);
+          H.world.copy(H.local).applyMatrix4(H.h.matrixWorld);
+          if (Math.random() < 0.3) this.sprite(0xff6a1a, 0.3, H.h.position.clone().add(new THREE.Vector3(0, 1.2 + Math.random(), 0.3)), 0.6, { v: new THREE.Vector3(0, -2, 0) });
+        }
+        if (t > 3.0 && this.halves) { this.halves.forEach(H => this.scene.remove(H.h)); this.halves = null; this.hideMonster(); }
+        break;
+      }
+      case 'drain': {
+        if (m) {
+          const k = Math.min(1, t / 1.8);
+          m.scale.setScalar(u.base * (1 - k * 0.95)); lerpCol(u, 0x555555, Math.min(1, dt * 2)); u.rock.emissiveIntensity = 3 * (1 - k);
+          m.position.x = (Math.random() - 0.5) * 0.05;
+          if (Math.random() < 0.7) { const from = this.mCenter().add(new THREE.Vector3((Math.random() - 0.5), (Math.random() - 0.5) * 1.5, 0)); this.addFx(glowSprite('#d6334d', 0.35), 0.6, { kind: 'seek', from, to: this.heroRoot.position.clone().add(new THREE.Vector3(0, 1.2, 0)), arc: 1 }); }
+          if (k >= 1) { this.burst(this.mCenter(), 0x555555, 20, 3, true); this.hideMonster(); this.heroGlow(0xd6334d); }
+        }
+        break;
+      }
+      case 'crush': {
+        if (m) {
+          const k = Math.min(1, t / 0.25);
+          m.scale.set(u.base * (1 + k * 0.4), u.base * (1 - k * 0.75), u.base * (1 + k * 0.4));
+          if (k >= 1 && !d.step) { d.step = 1; this.groundCrack(); this.shock(m.position.clone(), 0xa8865a); this.burst(this.mCenter(), u.rock.color.getHex(), 60, 6, true); this.shake = 1.2; this.beep(60, 0.8, 0.3, 'sawtooth'); }
+          if (t > 0.4) m.position.y = -(t - 0.4) * 1.5;
+          if (t > 1.8) this.hideMonster();
+        }
+        break;
+      }
+      case 'suck': {
+        if (m) {
+          const k = Math.min(1, t / 1.5);
+          m.rotation.y += dt * (4 + k * 25); m.scale.setScalar(u.base * Math.max(0.01, 1 - k));
+          m.position.z = -3.2 + k * 0.9; m.position.y = k * 1.4;
+          if (k >= 1) this.hideMonster();
+        }
+        break;
+      }
+      case 'ascend': {
+        if (m) {
+          m.position.y += dt * (0.4 + t * 1.2); u.rock.emissive.set(0xfff6b0); u.rock.emissiveIntensity = 2 + t * 4;
+          m.rotation.x = -0.2;
+          if (Math.random() < 0.6) this.sprite(0xfff6b0, 0.35, this.mCenter().add(new THREE.Vector3((Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 2, 0)), 1, { v: new THREE.Vector3(0, 2, 0) });
+          if (t > 2.0) { this.burst(this.mCenter(), 0xfff6b0, 60, 5); this.flash = 1; this.hideMonster(); }
+        }
+        break;
+      }
+      case 'blast': {
+        if (m && t > 0.15) {
+          const c = this.mCenter();
+          this.burst(c, 0xbcd0ff, 70, 8); this.burst(c, 0xffffff, 40, 6); this.burst(c, u.rock.color.getHex(), 60, 8, true);
+          this.shock(new THREE.Vector3(c.x, 0, c.z), 0xbcd0ff); this.groundCrack(); this.shake = 1.3; this.flash = 1.4;
+          this.pillar(m.position.clone(), 0xbcd0ff, 1.8, 10, 0.8);
+          this.hideMonster(); this.beep(50, 1, 0.3, 'sawtooth');
+        }
+        break;
+      }
+      case 'rainbow': {
+        if (m && t > 0.3) {
+          const c = this.mCenter();
+          [0xff5d5d, 0xffb347, 0xfff27a, 0x7ee35a, 0x5fb3f0, 0xb57cff].forEach(col => { this.burst(c, col, 20, 7); this.burst(c, col, 8, 6, true); });
+          this.burst(c, 0xffffff, 50, 9); this.flash = 1.5; this.shake = 1.2; this.rainbowRings();
+          this.pillar(m.position.clone(), 0xffffff, 1.6, 14, 1.2);
+          this.hideMonster(); [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => this.beep(f, 0.3, 0.12, 'triangle'), i * 70));
+        }
+        break;
+      }
+    }
+    if (t > (d.type === 'default' ? 1.4 : 3.6)) { this.death = null; this.dying = null; this.hideMonster(); }
+  }
+
+  // cinematic cameras for special moves and deaths
+  camPreset(name, k) {
+    // everything scales with the monster's size, so big bosses stay in the picture
+    const S = 1 + Math.max(0, (this.mScale || 1) - 1) * 0.55, V = (x, y, z) => new THREE.Vector3(x, y, z);
+    const off = (look, x, y, z) => [look.clone().add(V(x * S, y * S, z * S)), look];
+    switch (name) {
+      case 'side': return off(V(0, 1.2 * S, -1.0), 5.2, 0.9, 6.4);
+      case 'low': return [V(2.4 * S, 0.5, 4.2 + 3.2 * S), V(0, 2.1 * S, -2.6)];
+      case 'high': return [V(1.5 * S, 6.5 * S, 2 + 4.5 * S), V(0, 1.2, -2.0)];
+      case 'close': return off(V(-0.3, 1.5 * S, -2.6), 3.2, 1.0, 4.4);
+      case 'wide': return off(V(0, 1.8 * S, -1.6), -3.0, 2.4, 10.5);
+      case 'orbit': { const ang = -0.9 + k * 1.8; return [V(Math.sin(ang) * 7.6 * S, 2.8 * S, Math.cos(ang) * 7.6 * S - 0.6), V(0, 1.5 * S, -1)]; }
+      case 'deathSide': return off(V(0, 1.1 * S, -3.0), 4.6, 1.2, 5.2);
+      case 'deathFront': return off(V(0, 1.4 * S, -3.2), 0.6, 0.8, 6.4);
+      case 'deathUp': return [V(1.5 * S, 1.0, 3.5 + 3 * S), V(0, 3.2 * S, -3.2)];
+    }
+    return null;
+  }
+
   // ---------- per frame ----------
   update(dtReal, f) {
     if (!this.active) return;
     if (this.slowT > 0) { this.slowT -= dtReal; if (this.slowT <= 0) this.slow = 1; }
     const dt = dtReal * this.slow;
     this.time += dt;
-    const t = this.time, m = this.monster, u = m && m.userData;
+    const t = this.time;
+    for (let i = this.timers.length - 1; i >= 0; i--) if (this.time >= this.timers[i].at) { const tm = this.timers[i]; this.timers.splice(i, 1); tm.fn(); }
+    for (let i = this.ticks.length - 1; i >= 0; i--) { if (this.time > this.ticks[i].until) this.ticks.splice(i, 1); else this.ticks[i].fn(dt); }
+    let m = this.monster, u = m && m.userData;
 
     // torches flicker, embers drift
     for (const tc of this.torches) { const k = 0.8 + Math.sin(t * 11 + tc.ph) * 0.1 + Math.sin(t * 23 + tc.ph * 2) * 0.08; tc.pl.intensity = 22 * k; tc.fl.scale.setScalar(1.2 * k); }
@@ -376,7 +848,7 @@ export class Arena {
     if (this.bubble.visible) { this.bubble.material.color.set(st.parry > 0 ? 0xe8f4ff : 0x8fd0ff); this.bubble.position.copy(this.heroRoot.position).add(new THREE.Vector3(0, 1, 0)); this.bubble.material.opacity = 0.14 + Math.sin(t * 5) * 0.06; }
 
     // ---- monster ----
-    if (m && this.dying == null && !frozen) {
+    if (m && this.dying == null && !frozen && !this.timeStop) {
       const ph = f.phase;
       if (ph === 'emerge') {
         const k = Math.min(1, f.phaseT / 1.6);
@@ -417,21 +889,16 @@ export class Arena {
         // walk in place feel
         u.legL.rotation.x = Math.sin(t * 2.2) * 0.05; u.legR.rotation.x = -Math.sin(t * 2.2) * 0.05;
       }
-      if (u.hitT > 0) { u.hitT -= dt; m.position.z = -3.2 - u.hitT * 2; u.rock.emissiveIntensity = 6 * u.hitT / 0.2 + 1; }
+      if (u.hitT > 0) { u.hitT -= dt; m.position.z = -3.2 - u.hitT * 2; u.rock.emissiveIntensity = 6 * Math.min(1, u.hitT / 0.2) + 1; }
+      else m.position.z = -3.2 + (u.pull ? Math.min(1.2, u.pull) : 0);
     }
-    if (m && this.dying != null) {
-      this.dying += dt;
-      const k = Math.min(1, this.dying / 1.0);
-      m.scale.setScalar(u.base * (1 - k * 0.9)); m.position.y = -k * 1.5; m.rotation.x = k * 0.6;
-      u.rock.emissiveIntensity = 8 * (1 - k);
-      if (k >= 1) { this.scene.remove(m); this.monster = null; this.dying = null; }
-    }
+    if (this.death) { this.updateDeath(dt); m = this.monster; u = m && m.userData; }
 
     // ---- hero ----
     this.heroMixer.update(dt);
     this.rt.apply();
     const a = this.act; a.t += dt;
-    let base = new THREE.Vector3(0, 0, 3.2), lunge = 0, side = 0, crouch = 0;
+    let base = new THREE.Vector3(0, 0, 3.2), lunge = 0, side = 0, crouch = 0, jump = 0, spin = 0;
     let R = [0.12, 1.25, 0.25], B = [0.0, 0.3, 1.0];          // shovel: right grip → blade (hero space)
     if (a.type === 'attack') {
       const k = a.t / 0.55;
@@ -450,26 +917,13 @@ export class Arena {
       }
       if (k >= 1) this.act = { type: 'idle', t: 0 };
     } else if (a.type === 'skill') {
-      const dur = 0.35 + a.hits * 0.2;
-      lunge = Math.sin(Math.min(1, a.t / dur) * Math.PI) * 1.9;
-      const kk = Math.max(0, (a.t - 0.12) / 0.2);
-      const k = kk % 1;
-      if (k < 0.45) { const s = k / 0.45; R = [0.35, 1.3 + s * 0.4, 0.1 - s * 0.2]; B = [0.6, 1.2 + s * 1.0, -0.4 - s * 0.3]; }
-      else { const s = Math.min(1, (k - 0.45) / 0.3); R = [0.3 - s * 0.3, 1.7 - s * 0.6, -0.1 + s * 0.6]; B = [0.6 - s * 0.6, 2.2 - s * 1.9, -0.7 + s * 2.0]; }
-      if (a.t > 0.1 && a.t < dur) this.heroRoot.userData.spin = Math.sin(Math.min(1, a.t / dur) * Math.PI) * 0.4;
-      const due = Math.floor(kk + 0.4);
-      if (due > a.done && a.done < a.hits && this.monster) {
-        a.done++;
-        this.monster.userData.hitT = 0.2;
-        const at = this.monster.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 1.6 * this.monster.userData.base, 0.6));
-        this.burst(at, a.color.getHex(), 26, 5);
-        this.burst(at, 0xffffff, 10, 3);
-        this.number(String(Math.round(a.dmg / a.hits)), at.clone().add(new THREE.Vector3(0, 0.7, 0)), '#' + a.color.getHexString());
-        this.shake = 0.55; this.slow = 0.4; this.slowT = 0.12;
-        this.beep(300 + a.done * 120, 0.12, 0.2, 'square');
-        if (a.done === a.hits) { this.shock(this.monster.position.clone(), a.color.getHex()); this.flash = 0.6; }
+      const ps = seq(a.t, a.keys);
+      R = ps.R; B = ps.B; lunge = ps.lunge; side = ps.side; crouch = ps.crouch; jump = ps.jump; spin = ps.spin;
+      for (const e of a.ev) if (!e.done && a.t >= e.at) { e.done = true; e.fn(this, a); }
+      if (a.t >= a.dur) {
+        if (!a.cbDone) { a.cbDone = true; a.cb && a.cb(); }      // never lose the damage
+        this.act = { type: 'idle', t: 0 }; this.skillTrail = null;
       }
-      if (a.t >= dur + 0.15) { this.act = { type: 'idle', t: 0 }; this.heroRoot.userData.spin = 0; }
     } else if (a.type === 'whiff') {
       const k = a.t / 0.4; lunge = Math.sin(Math.min(1, k) * Math.PI) * 0.6;
       if (k >= 1) this.act = { type: 'idle', t: 0 };
@@ -485,8 +939,8 @@ export class Arena {
       if (this.isSword) { R = [0.2, 1.1, 0.35]; B = [-0.05, 1.75 + Math.sin(t * 2) * 0.04, 0.95]; }
       else { R = [0.15, 1.15, 0.3]; B = [-0.35, 0.55 + Math.sin(t * 2) * 0.03, 1.1]; }
     }
-    this.heroRoot.position.set(base.x + side, -crouch, base.z - lunge);
-    this.heroRoot.rotation.y = Math.PI + (this.heroRoot.userData.spin || 0);
+    this.heroRoot.position.set(base.x + side, -crouch + jump, base.z - lunge);
+    this.heroRoot.rotation.y = Math.PI + spin;
     this.heroRoot.updateMatrixWorld(true);
     const RW = this.heroPoint(...R);
     let BW = this.heroPoint(...B);
@@ -497,9 +951,10 @@ export class Arena {
     else if (this.two) ik(this.bones, 'Left', RW.clone().add(dirW.clone().multiplyScalar(-0.09)), this.heroPoint(-0.7, 0.7, 0.1));
     else ik(this.bones, 'Left', this.heroPoint(-0.34, 1.0, 0.15), this.heroPoint(-0.7, 0.9, -0.3));
     // glowing trail behind the blade while swinging
+    this.tip = RW.clone().add(dirW.clone().multiplyScalar(this.toolLen * 0.85));
     if ((a.type === 'attack' || a.type === 'skill') && this.isSword) {
-      const tip = RW.clone().add(dirW.clone().multiplyScalar(this.toolLen * 0.85));
-      const col = a.type === 'skill' ? '#' + a.color.getHexString() : '#' + new THREE.Color(this.trailColor).getHexString();
+      const tip = this.tip;
+      const col = '#' + new THREE.Color(a.type === 'skill' ? (this.skillTrail != null ? this.skillTrail : a.color) : this.trailColor).getHexString();
       for (let i = 0; i < 2; i++) { const o = glowSprite(col, 0.32); o.position.copy(tip).addScaledVector(dirW, -i * 0.25); this.scene.add(o); this.fx.push({ o, v: new THREE.Vector3(), life: 0.22, max: 0.22, float: true }); }
     }
     const hand = this.bones.RightHand ? this.bones.RightHand.getWorldPosition(new THREE.Vector3()) : RW;
@@ -516,7 +971,26 @@ export class Arena {
         if (e.life <= 0) { e.dom.remove(); this.fx.splice(i, 1); }
         continue;
       }
-      if (e.ring) { const k = 1 - e.life / e.max; e.o.scale.setScalar(1 + k * 8); e.o.material.opacity = 0.9 * (1 - k); }
+      if (e.delay > 0) { e.delay -= dt; e.life += dt; e.o.visible = false; continue; } else e.o.visible = true;
+      if (e.kind === 'spike') {
+        const k = 1 - e.life / e.max; const g = k < 0.12 ? k / 0.12 : k > 0.75 ? (1 - k) / 0.25 : 1;
+        e.o.scale.set(1, Math.max(0.001, g), 1);
+      } else if (e.kind === 'fade' || e.kind === 'hole') {
+        const k = e.life / e.max;
+        const op = (e.op != null ? e.op : 1) * (e.after ? (e.max - e.life < e.after ? 1 : e.life / (e.max - e.after)) : Math.min(1, k * 2.2));
+        if (e.group) e.o.traverse(o => { if (o.material) { o.material.transparent = true; if (o.userData.op0 == null) o.userData.op0 = o.material.opacity; o.material.opacity = o.userData.op0 * Math.min(1, k * 3); } });
+        else if (e.o.material) e.o.material.opacity = op;
+        if (e.grow) e.o.scale.multiplyScalar(1 + e.grow * dt);
+        if (e.growX) { e.o.scale.x *= 1 + e.growX * dt; e.o.scale.z *= 1 + e.growX * dt; }
+        if (e.v) e.o.position.addScaledVector(e.v, dt);
+        if (e.spinZ) e.o.rotateZ(e.spinZ * dt);
+        if (e.kind === 'hole') { e.disk.rotation.z += dt * 4; const s2 = Math.min(1, (e.max - e.life) * 4) * Math.min(1, e.life * 4); e.o.scale.setScalar(Math.max(0.01, s2)); }
+      } else if (e.kind === 'seek') {
+        const k = 1 - e.life / e.max;
+        e.o.position.lerpVectors(e.from, e.to, k * k * (3 - 2 * k)); e.o.position.y += Math.sin(k * Math.PI) * (e.arc || 0);
+        if (e.spinZ) e.o.rotateZ(e.spinZ * dt);
+        if (e.trail != null && Math.random() < 0.9) this.sprite(e.trail, 0.5, e.o.position, 0.3, { op: 0.7 });
+      } else if (e.ring) { const k = 1 - e.life / e.max; e.o.scale.setScalar(1 + k * 8); e.o.material.opacity = 0.9 * (1 - k); }
       else if (e.float) { e.o.position.addScaledVector(e.v, dt); e.o.material.opacity = e.life / e.max; }
       else {
         e.v.y -= (e.chunk ? 9.8 : 3) * dt; e.o.position.addScaledVector(e.v, dt);
@@ -524,13 +998,37 @@ export class Arena {
         if (e.chunk) { e.o.rotation.x += dt * 4; e.o.rotation.y += dt * 3; }
         else e.o.material.opacity = e.life / e.max;
       }
-      if (e.life <= 0) { this.scene.remove(e.o); if (e.o.isSprite) e.o.material.dispose(); this.fx.splice(i, 1); }
+      if (e.life <= 0) { this.scene.remove(e.o); if (e.o.isSprite) e.o.material.dispose(); this.fx.splice(i, 1); if (e.onEnd) e.onEnd(); }
+    }
+    // cut-off arms and broken pieces: fall, bounce, lie on the ground
+    for (let i = this.debris.length - 1; i >= 0; i--) {
+      const d = this.debris[i];
+      if (!d.rest) {
+        d.v.y -= 9.8 * dt; d.o.position.addScaledVector(d.v, dt);
+        d.o.rotation.x += d.w.x * dt; d.o.rotation.y += d.w.y * dt; d.o.rotation.z += d.w.z * dt;
+        if (d.o.position.y < d.ground) { d.o.position.y = d.ground; if (Math.abs(d.v.y) < 1.5) { d.rest = true; } else { d.v.multiplyScalar(0.35); d.v.y = Math.abs(d.v.y) * 0.5; d.w.multiplyScalar(0.5); } }
+      }
+      if (d.fade != null) { d.fade -= dt; if (d.fade < 0) { d.o.position.y -= dt * 0.6; if (d.fade < -1.5) { this.scene.remove(d.o); this.debris.splice(i, 1); } } }
     }
 
     // ---- camera ----
     const cam = this.camera;
     let pos, look;
-    if (f && f.phase === 'emerge') {
+    // light and clearer air during special moves and deaths
+    const cine = this.inSkill() || !!this.death;
+    this.scene.fog.density += ((cine ? 0.02 : 0.055) - this.scene.fog.density) * Math.min(1, dtReal * 3);
+    if (cine) {
+      const c = this.mCenter(); this.fxLight.position.set(c.x + 1.5, c.y + 1.5, c.z + 2.5);
+      if (this.death && this.fxLight.intensity < 30) { this.fxLight.color.set(0xffe2c0); this.fxLight.intensity = 30; }
+    } else this.fxLight.intensity = Math.max(0, this.fxLight.intensity - dtReal * 40);
+    let camRate = 4;
+    const sk = this.inSkill() ? this.act : null;
+    const deathCam = this.death ? ({ split: 'deathSide', splitDiag: 'deathSide', scatter: 'deathSide', ascend: 'deathUp', suck: 'deathFront', melt: 'deathFront', crush: 'deathSide' }[this.death.type] || 'deathFront') : null;
+    const pre = sk ? this.camPreset(sk.mv.cam, Math.min(1, sk.t / sk.dur)) : deathCam ? this.camPreset(deathCam, 0) : null;
+    if (pre) {
+      [pos, look] = pre;
+      camRate = 5;
+    } else if (f && f.phase === 'emerge') {
       // cinematic: sweep around, then settle behind the hero
       const k = Math.min(1, f.phaseT / 1.6);
       const ang = 0.9 - k * 0.65;
@@ -543,14 +1041,16 @@ export class Arena {
       look = new THREE.Vector3(-0.25 + this.heroRoot.position.x * 0.2, 1.55 + by * 0.9, -2.4);
     }
     if (!this.camPos) this.camPos = pos.clone();
-    this.camPos.lerp(pos, 1 - Math.exp(-dtReal * 4));
+    this.camPos.lerp(pos, 1 - Math.exp(-dtReal * camRate));
+    if (!this.camLook) this.camLook = look.clone();
+    this.camLook.lerp(look, 1 - Math.exp(-dtReal * camRate));
     cam.position.copy(this.camPos);
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - dtReal * 1.6);
       cam.position.x += (Math.random() - 0.5) * this.shake * 0.35; cam.position.y += (Math.random() - 0.5) * this.shake * 0.35;
     }
     cam.position.x += Math.sin(t * 0.7) * 0.03; cam.position.y += Math.sin(t * 0.9) * 0.02;
-    cam.lookAt(look);
+    cam.lookAt(this.camLook);
     if (this.flash) { this.flash = Math.max(0, this.flash - dtReal * 2); this.renderer.toneMappingExposure = 1.15 + this.flash * 2.5; }
     this.renderer.render(this.scene, cam);
   }

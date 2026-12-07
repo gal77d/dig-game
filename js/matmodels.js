@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=38';
-import { MAT_TIERS, matIcon } from './materials.js?v=38';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=39';
+import { MAT_TIERS, matIcon } from './materials.js?v=39';
 
 // =====================================================================
 // Realistic 3D models for the 1,000 materials.

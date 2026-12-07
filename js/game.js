@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=38';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=38';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=38';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=38';
-import { Retargeter, clean as boneKey } from './retarget.js?v=38';
-import { Arena } from './arena.js?v=38';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=38';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=38';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=39';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=39';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=39';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=39';
+import { Retargeter, clean as boneKey } from './retarget.js?v=39';
+import { Arena } from './arena.js?v=39';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=39';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=39';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -1350,11 +1350,11 @@ function updateAbilityButtons() {
   });
 }
 const vulnMult = f => 1 + (f.st.vuln && f.st.vuln.t > 0 ? f.st.vuln.p : 0);
-function damageMonster(n, silent) {
+function damageMonster(n, fam) {
   const f = fight; if (!f || f.phase === 'dead') return;
   f.mHp = Math.max(0, f.mHp - Math.round(n));
   updateFightUI();
-  if (f.mHp <= 0) monsterDown();
+  if (f.mHp <= 0) monsterDown(fam);
 }
 function cancelWindup() {
   const f = fight;
@@ -1363,7 +1363,7 @@ function cancelWindup() {
 function useAbility(i) {
   const f = fight;
   if (!f || state !== 'fight' || !['fight', 'windup', 'strike'].includes(f.phase)) return;
-  const a = f.abil[i]; if (!a || a.cd > 0) return;
+  const a = f.abil[i]; if (!a || a.cd > 0 || arena.inSkill()) return;
   const e = a.e; a.cd = e.cd;
   const hits = e.hits || 1;
   let total = f.hit * (e.dmg || 0) * hits * vulnMult(f);
@@ -1380,10 +1380,12 @@ function useAbility(i) {
   if (e.heal) heal += total * e.heal;
   if (e.healMax) heal += f.pMax * e.healMax;
   if (heal) { f.pHp = Math.min(f.pMax, Math.round(f.pHp + heal)); arena.heroNum('+' + Math.round(heal), '#8fe07a'); }
-  arena.skill(e.name, a.mut.color, hits, total, a.mut.icon);
+  // every family has its own move; the damage lands when the move hits
+  let landed = false;
+  const land = () => { if (landed || fight !== f) return; landed = true; damageMonster(total, a.mut.fam); };
+  arena.skill({ fam: a.mut.fam, name: e.name, color: a.mut.color, icon: a.mut.icon, hits, dmg: total, lethal: total >= f.mHp }, land);
+  setTimeout(land, 9000);   // safety net
   vib([60, 30, 120]);
-  // the damage lands with the swings
-  setTimeout(() => { if (fight === f) damageMonster(total); }, 150 + hits * 200);
   updateAbilityButtons();
 }
 
@@ -1410,7 +1412,7 @@ function updateFight(dt, now) {
   for (const a of f.arm) a.cd = Math.max(0, a.cd - sdt);
   updateAbilityButtons();
   if (f.phase === 'dead') return;
-  const held = st.freeze > 0 || st.stun > 0;
+  const held = st.freeze > 0 || st.stun > 0 || (arena && arena.inSkill());
   const enrage = f.mHp / f.mMax < 0.35 ? 1.45 : 1;
   const slowK = st.slow > 0 ? 0.55 : 1;
 
@@ -1452,6 +1454,7 @@ function updateFight(dt, now) {
 function resolveStrike(f) {
   if (!fight || fight !== f || f.phase === 'dead' || f.phase === 'down') return;
   const st = f.st;
+  if (arena && arena.inSkill()) return;   // you can't be hit in the middle of a special move
   if (f.dodged) { toast('Dodged!', 700); beep(900, 0.08, 0.12, 'triangle'); return; }
   if (f.pas.evade && Math.random() < f.pas.evade) { arena.heroNum('EVADE', '#cfe8ff'); arena.dodge(-f.side); return; }
   if (f.barrierUp) { f.barrierUp = false; arena.heroNum('BLOCKED', '#8fd0ff'); beep(700, 0.15, 0.15, 'triangle'); return; }
@@ -1489,7 +1492,7 @@ function resolveStrike(f) {
 
 function fightTap(e) {
   if (e.target.closest && (e.target.closest('#fEnd') || e.target.closest('.abil'))) return;
-  if (state !== 'fight' || !fight || fight.phase !== 'fight' || fight.ringCool > 0) return;
+  if (state !== 'fight' || !fight || fight.phase !== 'fight' || fight.ringCool > 0 || arena.inSkill()) return;
   const r = fight.ring;
   if (r > 0.78 && r <= 1.06) {
     const perfect = r > 0.9;
@@ -1526,17 +1529,23 @@ function updateFightUI() {
 }
 function hurtFlash() { const v = $('hurt'); v.classList.remove('on'); void v.offsetWidth; v.classList.add('on'); }
 
-function monsterDown() {
+function monsterDown(fam) {
   if (fight.phase === 'dead') return;
   fight.phase = 'dead'; fight.phaseT = 0;
   $('dodge').style.display = 'none';
-  arena.die();
+  const dieFor = arena.die(fam);
   [392, 523, 659, 784, 1046].forEach((f, i) => setTimeout(() => beep(f, 0.2, 0.16, 'triangle'), 300 + i * 110));
-  setTimeout(async () => {
+  // leave the cave when the death animation is over (or after 9 s at most)
+  const t0 = performance.now();
+  const wait = setInterval(async () => {
+    const el = performance.now() - t0;
+    if (el < 1200 || (arena.death && el < (TEST ? 60000 : 9000))) return;
+    clearInterval(wait);
+    await new Promise(r => setTimeout(r, 500));
     $('fight').style.display = 'none';
     await arena.exit();
     revealMaterial();
-  }, 2300);
+  }, 100);
 }
 function playerDown() {
   fight.tries--;
@@ -2200,5 +2209,11 @@ function equipDetector(d) {
   toast(`Equipped: ${d.name}`);
 }
 
-window.__game = { tapMarker, get bosses() { return bosses; }, googleLook: () => googleLook(map.getStyle()), get lookMode() { return lookMode; }, get center() { const c = map.getCenter(); return [c.lat, c.lng]; }, backToMe, lookAtBoss, startBossFight, useAbility, get stormOn() { return stormOn(); }, get revealed() { return revealed; },  get save() { return save; }, addMaterial, get fight() { return fight; }, get items() { return items; }, get map() { return map; }, get state() { return state; }, get player() { return player; }, set player(p) { player = p; }, startDig, get dug() { return [currentMat && currentMat.name, currentQty, currentMatMut, currentFind && currentFind.name, currentMuts.join(), currentCmut, currentLucky]; }, get bones() { return bones; } };
+window.__game = { tapMarker,
+  testFight(mutId) {   // dev: fight a test boss with a sword carrying this mutation
+    const sw = { id: 'sTest' + mutId, kind: 'sword', typeId: 11 * 20 + 10, style: 11, form: 10, grade: 8, name: 'Test Katana', muts: [mutId], color: '#c8d0da', color2: '#e6b422', mutColor: CMUT[mutId].color, glow: true, tier: 4, value: 1, dmg: 300 };
+    save.swords = save.swords.filter(x => x.id !== sw.id); save.swords.push(sw); save.eqSword = sw.id;
+    startFight({ id: 'T' + Date.now(), pos: player, mat: MATERIALS[300], mut: null, qty: 1, t: 3, name: 'Test Golem' });
+  },
+  get arena() { return arena; }, get bosses() { return bosses; }, googleLook: () => googleLook(map.getStyle()), get lookMode() { return lookMode; }, get center() { const c = map.getCenter(); return [c.lat, c.lng]; }, backToMe, lookAtBoss, startBossFight, useAbility, get stormOn() { return stormOn(); }, get revealed() { return revealed; },  get save() { return save; }, addMaterial, get fight() { return fight; }, get items() { return items; }, get map() { return map; }, get state() { return state; }, get player() { return player; }, set player(p) { player = p; }, startDig, get dug() { return [currentMat && currentMat.name, currentQty, currentMatMut, currentFind && currentFind.name, currentMuts.join(), currentCmut, currentLucky]; }, get bones() { return bones; } };
 
