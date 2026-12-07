@@ -193,6 +193,9 @@ body.storm #stormSide{background:linear-gradient(180deg,#5b1aa8,#c2187a);border-
 #sheet{max-height:88vh;overflow-y:auto}
 #backMe{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 132px);z-index:12;display:none;align-items:center;gap:6px;padding:12px 22px;font-size:15px;font-weight:800;color:#f4f1ea;border-radius:22px;box-shadow:0 6px 20px rgba(0,0,0,.35)}
 #bossPill{cursor:pointer}
+.seg{display:flex;background:rgba(255,255,255,.08);border-radius:12px;padding:3px;gap:2px}
+.seg button{padding:7px 12px;border-radius:9px;font-size:13px;font-weight:700;color:#a8a395;background:none}
+.seg button.on{background:#e9c46a;color:#1d1a12}
 /* World boss pill */
 #bossPill{position:fixed;left:12px;top:calc(env(safe-area-inset-top) + 64px);z-index:10;display:none;align-items:center;gap:8px;padding:8px 12px;font-size:13px;font-weight:800;color:#ffd0d0;border-color:rgba(255,60,60,.5)!important;box-shadow:0 0 20px -6px #ff3030;max-width:calc(100% - 90px)}
 #bossArrow{display:inline-block;font-size:16px;color:#ff5050;transition:transform .25s linear}
@@ -287,6 +290,7 @@ body.storm #stormGlow{display:block}
     <h2>Settings</h2>
     <div class="row"><span>Camera follows compass</span><div class="switch on" id="swFollow"></div></div>
     <div class="row"><span>Sound</span><div class="switch on" id="swSound"></div></div>
+    <div class="row"><span>Map look</span><div class="seg" id="mapLook"><button data-v="game">Game</button><button data-v="google">Streets</button></div></div>
     <div class="row"><span>Shared world</span><span style="color:#a8a395;font-size:13px">Same finds for every player</span></div>
     <div class="row"><span>⚡ Next Mutation Storm</span><span id="stormRow" style="color:#d9b8ff;font-size:13px;font-variant-numeric:tabular-nums"></span></div>
     <div class="charBox">
@@ -376,7 +380,7 @@ body.storm #stormGlow{display:block}
 <script>
 // Always pick up the newest version: check for an updated service worker
 // on every launch and reload once when it takes over.
-window.APP_VERSION = '37';
+window.APP_VERSION = '38';
 document.getElementById('ver').textContent = window.APP_VERSION;
 if ('serviceWorker' in navigator) {
   let reloaded = false;
@@ -384,6 +388,6 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 }
 </script>
-<script type="module" src="js/game.js?v=37"></script>
+<script type="module" src="js/game.js?v=38"></script>
 </body>
 </html>

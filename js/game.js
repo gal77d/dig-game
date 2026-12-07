@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=37';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=37';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=37';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=37';
-import { Retargeter, clean as boneKey } from './retarget.js?v=37';
-import { Arena } from './arena.js?v=37';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=37';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=37';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=38';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=38';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=38';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=38';
+import { Retargeter, clean as boneKey } from './retarget.js?v=38';
+import { Arena } from './arena.js?v=38';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=38';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=38';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -210,8 +210,38 @@ function initMap() {
   map.on('idle', () => { if (located && state === 'search') scanWorld(true); });
 }
 
+// Map look: 'game' (soft, 3D) or 'google' (clear streets in Google Maps colours, low buildings)
+let mapLook = 'game';
+try { mapLook = localStorage.getItem('mapLook') || 'game'; } catch (e) {}
+function googleLook(style) {
+  const set = (id, k, v) => { try { map.setPaintProperty(id, k, v); } catch (e) {} };
+  for (const l of style.layers) {
+    const id = l.id, sl = l['source-layer'] || '', low = id.toLowerCase();
+    if (l.type === 'background') set(id, 'background-color', '#f1f3f4');
+    else if (l.type === 'fill') {
+      if (sl === 'water') set(id, 'fill-color', '#aadaff');
+      else if (sl === 'park' || /park|grass|wood|forest|garden|pitch|cemetery|scrub|meadow/.test(low)) set(id, 'fill-color', '#c8e6c9');
+      else if (sl === 'landuse' || sl === 'landcover') { set(id, 'fill-color', '#eef0f1'); }
+      else if (sl === 'building') set(id, 'fill-color', '#e3e4e6');
+      else if (/aeroway|transportation/.test(sl)) set(id, 'fill-color', '#ffffff');
+    } else if (l.type === 'line') {
+      if (sl === 'water' || sl === 'waterway' || /water|river|stream/.test(low)) set(id, 'line-color', '#aadaff');
+      else if (sl === 'transportation' || /road|street|highway|bridge|tunnel|path/.test(low)) {
+        const casing = /casing|_case|case_|outline/.test(low);
+        const major = /motorway|_mot|mot_|trunk/.test(low), primary = /primary|_pri|pri_|secondary|_sec|sec_/.test(low);
+        if (/rail/.test(low)) continue;
+        if (/path|pedestrian|footway|track/.test(low) && !casing) { set(id, 'line-color', '#b9c0c8'); continue; }
+        set(id, 'line-color', casing ? (major ? '#e0a43a' : primary ? '#e3b74d' : '#c4c9cf') : (major ? '#f9c74f' : primary ? '#fde293' : '#ffffff'));
+        set(id, 'line-opacity', 1);
+      } else if (sl === 'boundary') set(id, 'line-opacity', 0.3);
+    } else if (l.type === 'symbol' && sl === 'transportation_name') {
+      set(id, 'text-color', '#5f6368'); set(id, 'text-halo-color', '#ffffff'); set(id, 'text-halo-width', 1.6);
+    }
+  }
+}
 function tweakStyle() {
   const style = map.getStyle();
+  if (mapLook === 'google') googleLook(style);
   // English labels
   for (const l of style.layers) {
     if (l.type === 'symbol' && l.layout && l.layout['text-field']) {
@@ -225,8 +255,8 @@ function tweakStyle() {
     map.addLayer({
       id: 'buildings-3d', type: 'fill-extrusion', source: srcId, 'source-layer': 'building', minzoom: 14,
       paint: {
-        'fill-extrusion-color': '#ddd6c8',
-        'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8],
+        'fill-extrusion-color': mapLook === 'google' ? '#e3e4e6' : '#ddd6c8',
+        'fill-extrusion-height': ['*', ['coalesce', ['get', 'render_height'], 8], mapLook === 'google' ? 0.3 : 1],
         'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
         'fill-extrusion-opacity': 0.94
       }
@@ -235,8 +265,10 @@ function tweakStyle() {
     for (const l of style.layers) {
       if (l.type === 'fill-extrusion') {
         try {
-          map.setPaintProperty(l.id, 'fill-extrusion-color', '#ddd6c8');
-          map.setPaintProperty(l.id, 'fill-extrusion-opacity', 0.94);
+          map.setPaintProperty(l.id, 'fill-extrusion-color', mapLook === 'google' ? '#e3e4e6' : '#ddd6c8');
+          map.setPaintProperty(l.id, 'fill-extrusion-opacity', mapLook === 'google' ? 0.85 : 0.94);
+          // low buildings so the streets between them stay visible
+          if (mapLook === 'google') map.setPaintProperty(l.id, 'fill-extrusion-height', ['*', ['coalesce', ['get', 'render_height'], 8], 0.3]);
         } catch (e) {}
       }
     }
@@ -2111,6 +2143,16 @@ function playStormIntro(left) {
 }
 $('sGo').addEventListener('click', () => { $('storm').style.display = 'none'; });
 
+// ---------- settings: map look ----------
+document.querySelectorAll('#mapLook button').forEach(b => {
+  b.classList.toggle('on', b.dataset.v === mapLook);
+  b.addEventListener('click', () => {
+    if (b.dataset.v === mapLook) return;
+    try { localStorage.setItem('mapLook', b.dataset.v); } catch (e) {}
+    toast('Changing the map…'); setTimeout(() => location.reload(), 500);
+  });
+});
+
 // ---------- settings: your own character ----------
 charGet().then(b => { $('charState').textContent = b ? 'Your own (' + (b.byteLength / 1048576).toFixed(1) + ' MB)' : 'Default'; });
 $('charFile').addEventListener('change', async e => {
@@ -2158,5 +2200,5 @@ function equipDetector(d) {
   toast(`Equipped: ${d.name}`);
 }
 
-window.__game = { tapMarker, get bosses() { return bosses; }, get lookMode() { return lookMode; }, get center() { const c = map.getCenter(); return [c.lat, c.lng]; }, backToMe, lookAtBoss, startBossFight, useAbility, get stormOn() { return stormOn(); }, get revealed() { return revealed; },  get save() { return save; }, addMaterial, get fight() { return fight; }, get items() { return items; }, get map() { return map; }, get state() { return state; }, get player() { return player; }, set player(p) { player = p; }, startDig, get dug() { return [currentMat && currentMat.name, currentQty, currentMatMut, currentFind && currentFind.name, currentMuts.join(), currentCmut, currentLucky]; }, get bones() { return bones; } };
+window.__game = { tapMarker, get bosses() { return bosses; }, googleLook: () => googleLook(map.getStyle()), get lookMode() { return lookMode; }, get center() { const c = map.getCenter(); return [c.lat, c.lng]; }, backToMe, lookAtBoss, startBossFight, useAbility, get stormOn() { return stormOn(); }, get revealed() { return revealed; },  get save() { return save; }, addMaterial, get fight() { return fight; }, get items() { return items; }, get map() { return map; }, get state() { return state; }, get player() { return player; }, set player(p) { player = p; }, startDig, get dug() { return [currentMat && currentMat.name, currentQty, currentMatMut, currentFind && currentFind.name, currentMuts.join(), currentCmut, currentLucky]; }, get bones() { return bones; } };
 
