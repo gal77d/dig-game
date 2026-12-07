@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=30';
-import { lazyThumb } from './matmodels.js?v=30';
-import { ForgeScene } from './forgescene.js?v=30';
-import { makeFindMesh } from './items.js?v=30';
-import { buildMaterialModel } from './matmodels.js?v=30';
-import { CMUT, CMUTS, MUT_RARITY, describe, FORMS, FORM_COLORS, formReq, SWORDS, ARMORS, typeName, swordDmg, armorStats, forgeLevel, buildSwordModel, buildArmorModel, gearImage } from './gear.js?v=30';
+import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=31';
+import { lazyThumb } from './matmodels.js?v=31';
+import { ForgeScene } from './forgescene.js?v=31';
+import { makeFindMesh } from './items.js?v=31';
+import { buildMaterialModel } from './matmodels.js?v=31';
+import { CMUT, CMUTS, MUT_RARITY, describe, FORMS, FORM_COLORS, formReq, SWORDS, ARMORS, typeName, swordDmg, armorStats, forgeLevel, buildSwordModel, buildArmorModel, gearImage } from './gear.js?v=31';
 
 // =====================================================================
 // Forge: put 3–4 materials in the crucible, play smelt → pour → hammer,
@@ -14,31 +14,30 @@ import { CMUT, CMUTS, MUT_RARITY, describe, FORMS, FORM_COLORS, formReq, SWORDS,
 let ctx;
 let scene3d = null;   // { save, persist, getCollection, setCollection, beep, toast, onEquip, findById, fmt }
 
-// 12 detector classes. The first four come from how much material you use.
-// The rest are rare: they only become possible with powerful materials
-// (high average power, a rare-enough best material, and a lot of units),
-// and even then the odds are low.
+// 20 detector classes. Which one you get depends only on your materials'
+// average power and how rare the best one is (plus forge level), not on how many units.
+// The higher classes are rare rolls even when unlocked.
 export const DETECTOR_CLASSES = [
   { id: 'Pocket',            center: 4,  range: 22,  zone: 0.00, luck: 0.00, color: '#a8a395' },
-  { id: 'Field',             center: 9,  range: 26,  zone: 0.03, luck: 0.03, color: '#9cc97a' },
-  { id: 'Pro',               center: 15, range: 31,  zone: 0.06, luck: 0.06, color: '#5fc4b0', plateau: true },
-  { id: 'Deepseeker',        center: 22, range: 37,  zone: 0.10, luck: 0.10, color: '#7fb3e6', minUnits: 16, rarity: 0.12, plateau: true },
-  { id: 'Excavator',         center: 18, range: 44,  zone: 0.14, luck: 0.15, color: '#7fb3e6', minPower: 2.2, minTier: 2, minUnits: 14, rarity: 0.5, minLv: 2 },
-  { id: 'Relic Hunter',      center: 20, range: 52,  zone: 0.18, luck: 0.22, color: '#b57cff', minPower: 2.8, minTier: 3, minUnits: 16, rarity: 0.35, minLv: 3 },
-  { id: 'Archaeon',          center: 22, range: 60,  zone: 0.22, luck: 0.30, color: '#b57cff', minPower: 3.4, minTier: 4, minUnits: 18, rarity: 0.25, minLv: 5 },
-  { id: 'Titan Sweep',       center: 28, range: 70,  zone: 0.26, luck: 0.40, color: '#f4a261', minPower: 4.0, minTier: 4, minUnits: 24, rarity: 0.18, minLv: 6 },
-  { id: 'Starseeker',        center: 24, range: 82,  zone: 0.30, luck: 0.55, color: '#f4a261', minPower: 4.8, minTier: 5, minUnits: 20, rarity: 0.12, minLv: 8 },
-  { id: 'Voidcaller',        center: 26, range: 95,  zone: 0.34, luck: 0.70, color: '#ff4f81', minPower: 5.6, minTier: 5, minUnits: 22, rarity: 0.08, minLv: 9 },
-  { id: 'Celestial Eye',     center: 28, range: 110, zone: 0.38, luck: 0.90, color: '#ff4f81', minPower: 6.8, minTier: 6, minUnits: 24, rarity: 0.05, minLv: 10 },
-  { id: 'Primordial Oracle', center: 32, range: 130, zone: 0.45, luck: 1.20, color: '#fff27a', minPower: 8.5, minTier: 6, minUnits: 28, rarity: 0.03, minLv: 11 },
-  { id: 'Abyss Sonar',       center: 30, range: 150, zone: 0.50, luck: 1.50, color: '#fff27a', minPower: 10,  minTier: 6, minUnits: 26, rarity: 0.025, minLv: 13 },
-  { id: 'Eternity Lens',     center: 30, range: 170, zone: 0.54, luck: 1.90, color: '#6ff7ff', minPower: 12,  minTier: 7, minUnits: 26, rarity: 0.02, minLv: 16 },
-  { id: 'Chrono Scanner',    center: 32, range: 190, zone: 0.58, luck: 2.30, color: '#6ff7ff', minPower: 14,  minTier: 7, minUnits: 28, rarity: 0.015, minLv: 20 },
-  { id: 'Transcendent Array',center: 32, range: 210, zone: 0.62, luck: 2.80, color: '#ff9dff', minPower: 16,  minTier: 8, minUnits: 28, rarity: 0.012, minLv: 25 },
-  { id: 'Worldsight',        center: 34, range: 235, zone: 0.66, luck: 3.30, color: '#ff9dff', minPower: 18,  minTier: 8, minUnits: 30, rarity: 0.01, minLv: 30 },
-  { id: 'Infinity Coil',     center: 34, range: 260, zone: 0.70, luck: 3.90, color: '#ffffff', minPower: 21,  minTier: 9, minUnits: 30, rarity: 0.008, minLv: 36 },
-  { id: 'Genesis Core',      center: 36, range: 290, zone: 0.75, luck: 4.60, color: '#ffffff', minPower: 24,  minTier: 9, minUnits: 32, rarity: 0.006, minLv: 42 },
-  { id: 'Omniscient Eye',    center: 36, range: 320, zone: 0.80, luck: 5.50, color: '#ffffff', minPower: 28,  minTier: 9, minUnits: 32, rarity: 0.004, minLv: 50 }
+  { id: 'Field',             center: 9, minPower: 1.15, range: 26,  zone: 0.03, luck: 0.03, color: '#9cc97a' },
+  { id: 'Pro',               center: 15, minPower: 1.4, range: 31,  zone: 0.06, luck: 0.06, color: '#5fc4b0' },
+  { id: 'Deepseeker',        center: 22, minPower: 1.8, range: 37,  zone: 0.10, luck: 0.10, color: '#7fb3e6', rarity: 0.12 },
+  { id: 'Excavator',         center: 18, range: 44,  zone: 0.14, luck: 0.15, color: '#7fb3e6', minPower: 2.2, minTier: 2, rarity: 0.5, minLv: 2 },
+  { id: 'Relic Hunter',      center: 20, range: 52,  zone: 0.18, luck: 0.22, color: '#b57cff', minPower: 2.8, minTier: 3, rarity: 0.35, minLv: 3 },
+  { id: 'Archaeon',          center: 22, range: 60,  zone: 0.22, luck: 0.30, color: '#b57cff', minPower: 3.4, minTier: 4, rarity: 0.25, minLv: 5 },
+  { id: 'Titan Sweep',       center: 28, range: 70,  zone: 0.26, luck: 0.40, color: '#f4a261', minPower: 4.0, minTier: 4, rarity: 0.18, minLv: 6 },
+  { id: 'Starseeker',        center: 24, range: 82,  zone: 0.30, luck: 0.55, color: '#f4a261', minPower: 4.8, minTier: 5, rarity: 0.12, minLv: 8 },
+  { id: 'Voidcaller',        center: 26, range: 95,  zone: 0.34, luck: 0.70, color: '#ff4f81', minPower: 5.6, minTier: 5, rarity: 0.08, minLv: 9 },
+  { id: 'Celestial Eye',     center: 28, range: 110, zone: 0.38, luck: 0.90, color: '#ff4f81', minPower: 6.8, minTier: 6, rarity: 0.05, minLv: 10 },
+  { id: 'Primordial Oracle', center: 32, range: 130, zone: 0.45, luck: 1.20, color: '#fff27a', minPower: 8.5, minTier: 6, rarity: 0.03, minLv: 11 },
+  { id: 'Abyss Sonar',       center: 30, range: 150, zone: 0.50, luck: 1.50, color: '#fff27a', minPower: 10,  minTier: 6, rarity: 0.025, minLv: 13 },
+  { id: 'Eternity Lens',     center: 30, range: 170, zone: 0.54, luck: 1.90, color: '#6ff7ff', minPower: 12,  minTier: 7, rarity: 0.02, minLv: 16 },
+  { id: 'Chrono Scanner',    center: 32, range: 190, zone: 0.58, luck: 2.30, color: '#6ff7ff', minPower: 14,  minTier: 7, rarity: 0.015, minLv: 20 },
+  { id: 'Transcendent Array',center: 32, range: 210, zone: 0.62, luck: 2.80, color: '#ff9dff', minPower: 16,  minTier: 8, rarity: 0.012, minLv: 25 },
+  { id: 'Worldsight',        center: 34, range: 235, zone: 0.66, luck: 3.30, color: '#ff9dff', minPower: 18,  minTier: 8, rarity: 0.01, minLv: 30 },
+  { id: 'Infinity Coil',     center: 34, range: 260, zone: 0.70, luck: 3.90, color: '#ffffff', minPower: 21,  minTier: 9, rarity: 0.008, minLv: 36 },
+  { id: 'Genesis Core',      center: 36, range: 290, zone: 0.75, luck: 4.60, color: '#ffffff', minPower: 24,  minTier: 9, rarity: 0.006, minLv: 42 },
+  { id: 'Omniscient Eye',    center: 36, range: 320, zone: 0.80, luck: 5.50, color: '#ffffff', minPower: 28,  minTier: 9, rarity: 0.004, minLv: 50 }
 ];
 const QUALITY = [
   { min: 0,    label: 'Poor',       mult: 0.7,  color: '#a8a395' },
@@ -294,9 +293,14 @@ function preview() {
   const avg = units ? crucible.reduce((s, c) => s + MATERIALS[c.idx].mult * c.qty, 0) / units : 0;
   const maxTier = crucible.length ? Math.max(...crucible.map(c => MATERIALS[c.idx].tier)) : -1;
   const lv = forgeLv();
-  const unlocked = DETECTOR_CLASSES.map(k => (!k.minPower || avg >= k.minPower) && (k.minTier == null || maxTier >= k.minTier) && (!k.minUnits || units >= k.minUnits) && (!k.minLv || lv >= k.minLv));
-  // Pro stays the usual result for big batches; the classes above it are the lucky rolls
-  const w = DETECTOR_CLASSES.map((k, i) => !units || !unlocked[i] ? 0 : (k.rarity || 1) * (k.plateau && units > k.center ? 1 : Math.exp(-Math.pow((units - k.center) / (k.minPower ? 7 : 4.5), 2))));
+  // the class depends only on how rare and how strong the materials are, not on how many you put in
+  const unlocked = DETECTOR_CLASSES.map(k => units > 0 && (!k.minPower || avg >= k.minPower) && (k.minTier == null || maxTier >= k.minTier) && (!k.minLv || lv >= k.minLv));
+  const w = DETECTOR_CLASSES.map((k, i) => {
+    if (!unlocked[i]) return 0;
+    const c = k.minPower || 1, wd = 0.6 + 0.6 * c;
+    return Math.pow(k.rarity || 1, 1.6) * Math.exp(-Math.pow(Math.max(0, avg - c) / wd, 2));
+  });
+  if (units && w.reduce((a, b) => a + b, 0) < 1e-12) w[unlocked.lastIndexOf(true)] = 1;
   const tw = w.reduce((a, b) => a + b, 0) || 1;
   const chances = w.map(x => units ? x / tw : 0);
   const traits = {};
@@ -359,7 +363,6 @@ function renderCraftTab(body, kind) {
         if (k.minLv && p.lv < k.minLv) need.push(`forge Lv ${k.minLv}`);
         if (k.minPower && p.avg < k.minPower) need.push(`power ×${k.minPower}`);
         if (k.minTier != null && p.maxTier < k.minTier) need.push(`a ${MAT_TIERS[k.minTier].label} material`);
-        if (p.units < k.minUnits) need.push(`${k.minUnits}+ units`);
         info.append(el('div', 'cbar locked', `<span>🔒 ${k.id}</span><em class="need">Needs ${need.join(', ')}</em>`));
       }
     });
@@ -406,7 +409,7 @@ function renderCraftTab(body, kind) {
   btn.onclick = () => startForging(kind);
   body.append(btn);
   body.append(el('div', 'hintTxt', crucible.length < 3
-    ? 'Add at least 3 different materials. More units → bigger. Rarer materials → stronger.'
+    ? (kind === 'detector' ? 'Add at least 3 different materials. The detector level depends on rarity and power, not on how many.' : 'Add at least 3 different materials. More units → bigger. Rarer materials → stronger.')
     : 'Three steps: smelt, pour, hammer. The better you play, the higher the grade. The rest is luck.'));
 }
 
@@ -759,7 +762,7 @@ function hammer(hard) {
 // Build the detector (with randomness)
 // =====================================================================
 function buildDetector(used, p, score) {
-  // class: random, weighted by how much material you used
+  // class: random, weighted by the materials' power and rarity
   let r = Math.random(), ci = 0;
   for (; ci < p.chances.length - 1; ci++) { r -= p.chances[ci]; if (r <= 0) break; }
   const cls = DETECTOR_CLASSES[ci];
