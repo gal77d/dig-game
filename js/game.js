@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=35';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=35';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=35';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=35';
-import { Retargeter, clean as boneKey } from './retarget.js?v=35';
-import { Arena } from './arena.js?v=35';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=35';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=35';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=36';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=36';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=36';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=36';
+import { Retargeter, clean as boneKey } from './retarget.js?v=36';
+import { Arena } from './arena.js?v=36';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=36';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=36';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -175,9 +175,9 @@ function initMap() {
     pitch: 62,
     bearing: 0,
     maxPitch: 75,
-    minZoom: 16,
+    minZoom: 14.5,
     maxZoom: 20.5,
-    dragPan: false,
+    dragPan: true,
     keyboard: false,
     doubleClickZoom: false,
     attributionControl: { compact: true },
@@ -186,6 +186,18 @@ function initMap() {
   map.touchZoomRotate.enable();
   map.on('rotatestart', e => { if (e.originalEvent) setFollow(false); });
   map.on('click', e => tapMarker(e.point.x, e.point.y));
+  // drag the map with a finger to look around (for example, to find the boss)
+  map.on('dragstart', e => { if (e.originalEvent && state === 'search') setLook(true); });
+  {
+    // our own check too: the camera that follows you would otherwise cancel the drag
+    const cv = map.getCanvasContainer(); let p0 = null, n = 0;
+    cv.addEventListener('pointerdown', e => { n++; fingerOnMap = true; p0 = n === 1 ? [e.clientX, e.clientY] : null; }, true);
+    const up = () => { n = Math.max(0, n - 1); if (!n) { p0 = null; fingerOnMap = false; } };
+    cv.addEventListener('pointerup', up, true); cv.addEventListener('pointercancel', up, true);
+    cv.addEventListener('pointermove', e => {
+      if (p0 && n === 1 && !lookMode && started && state === 'search' && Math.hypot(e.clientX - p0[0], e.clientY - p0[1]) > 8) setLook(true);
+    }, true);
+  }
 
   map.on('load', () => {
     mapReadyAt = Date.now();
@@ -924,7 +936,32 @@ function updatePlayer(dt) {
   lastPos = { ...player };
 }
 
+// ---------- look around: the map stops following you until you tap "Back to me" ----------
+let lookMode = false;   // false | true | 'returning'
+let fingerOnMap = false;
+function setLook(on) {
+  lookMode = on;
+  $('backMe').style.display = on === true ? 'flex' : 'none';
+}
+function backToMe() {
+  setLook('returning');
+  map.stop();
+  map.easeTo({ center: [player.lon, player.lat], zoom: BASE_ZOOM, pitch: 62, bearing: camBearing, duration: 800 });
+  map.once('moveend', () => { if (lookMode === 'returning') setLook(false); });
+}
+function lookAtBoss() {
+  if (!bosses.length || state !== 'search') return;
+  let nb = bosses[0]; for (const b of bosses) if (distM(player, b.pos) < distM(player, nb.pos)) nb = b;
+  setLook(true);
+  map.easeTo({ center: [nb.pos.lon, nb.pos.lat], zoom: 16.6, duration: 1100 });
+}
+$('backMe').addEventListener('click', backToMe);
+$('bossPill').addEventListener('click', lookAtBoss);
+
 function updateCamera(dt) {
+  if (state !== 'search' && lookMode) { map.stop(); setLook(false); }
+  if (lookMode) return;
+  if (state === 'search' && fingerOnMap && started) return;   // don't fight a drag that may be starting
   if (state !== 'search') {
     // בזמן חפירה: מצלמה מהצד כדי לראות את התנועה
     const target = (facing + 60) % 360;
@@ -2116,5 +2153,5 @@ function equipDetector(d) {
   toast(`Equipped: ${d.name}`);
 }
 
-window.__game = { tapMarker, get bosses() { return bosses; }, startBossFight, useAbility, get stormOn() { return stormOn(); }, get revealed() { return revealed; },  get save() { return save; }, addMaterial, get fight() { return fight; }, get items() { return items; }, get map() { return map; }, get state() { return state; }, get player() { return player; }, set player(p) { player = p; }, startDig, get dug() { return [currentMat && currentMat.name, currentQty, currentMatMut, currentFind && currentFind.name, currentMuts.join(), currentCmut, currentLucky]; }, get bones() { return bones; } };
+window.__game = { tapMarker, get bosses() { return bosses; }, get lookMode() { return lookMode; }, get center() { const c = map.getCenter(); return [c.lat, c.lng]; }, backToMe, lookAtBoss, startBossFight, useAbility, get stormOn() { return stormOn(); }, get revealed() { return revealed; },  get save() { return save; }, addMaterial, get fight() { return fight; }, get items() { return items; }, get map() { return map; }, get state() { return state; }, get player() { return player; }, set player(p) { player = p; }, startDig, get dug() { return [currentMat && currentMat.name, currentQty, currentMatMut, currentFind && currentFind.name, currentMuts.join(), currentCmut, currentLucky]; }, get bones() { return bones; } };
 
