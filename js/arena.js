@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { Retargeter } from './retarget.js?v=32';
-import { fbm, makeRockTextures, displace, glowSprite } from './proc.js?v=32';
+import { Retargeter, clean as boneKey } from './retarget.js?v=33';
+import { fbm, makeRockTextures, displace, glowSprite } from './proc.js?v=33';
 
 // =====================================================================
 // The Pit: the fight moves to an underground cave with its own camera,
@@ -146,6 +146,8 @@ export class Arena {
     dressHero(hero);
     hero.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
     this.heroRoot = new THREE.Group(); this.heroRoot.add(hero); this.scene.add(this.heroRoot);
+    // any character (your own .glb too) is made 1.75 m tall
+    { const sz = new THREE.Box3().setFromObject(hero).getSize(new THREE.Vector3()); if (sz.y > 0) hero.scale.multiplyScalar(1.75 / sz.y); }
     const src = SkeletonUtils.clone(animsGltf.scene); src.rotation.y = Math.PI; src.visible = false;
     this.heroRoot.add(src);
     const mixer = this.heroMixer = new THREE.AnimationMixer(src);
@@ -153,7 +155,7 @@ export class Arena {
     tp.play(); mixer.update(0); this.heroRoot.updateMatrixWorld(true);
     this.rt = new Retargeter(src, hero); tp.stop();
     this.heroIdle = mixer.clipAction(animsGltf.animations.find(a => /idle/i.test(a.name))); this.heroIdle.play();
-    this.bones = {}; hero.traverse(o => { if (o.isBone) this.bones[o.name.replace(/^mixamorig:?/, '')] = o; });
+    this.bones = {}; hero.traverse(o => { if (o.isBone) { const k = boneKey(o.name); if (!this.bones[k]) this.bones[k] = o; } });
     this.makeShovel = makeShovel; this.toolLen = 1.25; this.two = true; this.isSword = false;
     this.shovel = makeShovel(); this.shovel.traverse(o => { if (o.isMesh) o.castShadow = true; });
     this.heroRoot.add(this.shovel);

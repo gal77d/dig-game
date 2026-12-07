@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=32';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=32';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=32';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=32';
-import { Retargeter } from './retarget.js?v=32';
-import { Arena } from './arena.js?v=32';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=32';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=32';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=33';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=33';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=33';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=33';
+import { Retargeter, clean as boneKey } from './retarget.js?v=33';
+import { Arena } from './arena.js?v=33';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=33';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=33';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -700,13 +700,43 @@ function dressHero(root) {
     hair.rotateX(-0.42); hair.scale.set(1.02, 1, sz.z / sz.x);
   }
 }
+// ---------- your own character (a .glb kept on this phone) ----------
+function charDB() {
+  return new Promise((res, rej) => { const r = indexedDB.open('relicHero', 1); r.onupgradeneeded = () => r.result.createObjectStore('f'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+}
+async function charGet() { try { const db = await charDB(); return await new Promise(r => { const q = db.transaction('f').objectStore('f').get('hero'); q.onsuccess = () => r(q.result || null); q.onerror = () => r(null); }); } catch (e) { return null; } }
+async function charPut(buf) { const db = await charDB(); return new Promise((r, j) => { const t = db.transaction('f', 'readwrite'); buf ? t.objectStore('f').put(buf, 'hero') : t.objectStore('f').delete('hero'); t.oncomplete = () => r(); t.onerror = () => j(t.error); }); }
+let customHero = false;
+// a custom model may face the other way: decide from where its left arm is
+function faceForward(root) {
+  root.updateMatrixWorld(true);
+  let L = null, R = null;
+  root.traverse(o => { if (o.isBone) { const k = boneKey(o.name); if (k === 'LeftArm') L = o; if (k === 'RightArm') R = o; } });
+  let turn = 0;
+  if (L && R) {
+    const lx = L.getWorldPosition(new THREE.Vector3()).x, rx = R.getWorldPosition(new THREE.Vector3()).x;
+    if (lx < rx) turn = Math.PI;      // left arm on the -X side: it is facing -Z
+  }
+  let extra = 0; try { extra = +localStorage.getItem('heroTurn') || 0; } catch (e) {}
+  root.rotation.y += turn + extra * Math.PI;
+  root.updateMatrixWorld(true);
+}
 async function loadCharacter() {
-  try {
-    const L = new GLTFLoader();
-    [heroGltf, animsGltf] = await Promise.all([L.loadAsync(HERO_URL), L.loadAsync(ANIMS_URL)]);
-  } catch (e) { toast('Could not load the character'); return; }
+  const L = new GLTFLoader();
+  try { animsGltf = await L.loadAsync(ANIMS_URL); } catch (e) { toast('Could not load the character'); return; }
+  const buf = await charGet();
+  if (buf) {
+    try {
+      heroGltf = await L.parseAsync(buf, '');
+      let n = 0; heroGltf.scene.traverse(o => { if (o.isBone && ['Hips', 'LeftArm', 'RightArm', 'LeftUpLeg', 'Head'].includes(boneKey(o.name))) n++; });
+      if (n < 5) throw new Error('no humanoid skeleton');
+      customHero = true;
+    } catch (e) { heroGltf = null; toast('Your character file could not be used: ' + e.message + '. Using the default.', 4500); }
+  }
+  if (!heroGltf) { try { heroGltf = await L.loadAsync(HERO_URL); } catch (e) { toast('Could not load the character'); return; } }
   const hero = heroGltf.scene;
-  dressHero(hero);
+  if (customHero) { faceForward(hero); hero.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = true; } }); }
+  else dressHero(hero);
   // the animation skeleton stays invisible; its motion is copied onto the hero every frame
   const src = animsGltf.scene; src.rotation.y = Math.PI; src.visible = false;
   const holder = new THREE.Group(); holder.add(hero, src);
@@ -719,7 +749,7 @@ async function loadCharacter() {
   const find = re => clips.find(c => re.test(c.name));
   for (const [k, re] of [['idle', /idle/i], ['walk', /walk/i], ['run', /run/i]]) { const c = find(re); if (c) actions[k] = mixer.clipAction(c); }
   play('idle', 0);
-  hero.traverse(o => { if (o.isBone) { const key = o.name.replace(/^mixamorig:?/, ''); if (!bones[key]) bones[key] = o; } });
+  hero.traverse(o => { if (o.isBone) { const key = boneKey(o.name); if (!bones[key]) bones[key] = o; } });
   const box = new THREE.Box3().setFromObject(hero);
   const h = box.max.y - box.min.y;
   if (h > 0) holder.scale.setScalar(CHAR_HEIGHT / h);
@@ -2022,6 +2052,25 @@ function playStormIntro(left) {
   })(t0);
 }
 $('sGo').addEventListener('click', () => { $('storm').style.display = 'none'; });
+
+// ---------- settings: your own character ----------
+charGet().then(b => { $('charState').textContent = b ? 'Your own (' + (b.byteLength / 1048576).toFixed(1) + ' MB)' : 'Default'; });
+$('charFile').addEventListener('change', async e => {
+  const f = e.target.files && e.target.files[0]; if (!f) return;
+  if (f.size > 60 * 1048576) { toast('That file is too big (max 60 MB).'); return; }
+  try {
+    const buf = await f.arrayBuffer();
+    await new GLTFLoader().parseAsync(buf.slice(0), '');   // make sure it opens
+    await charPut(buf);
+    try { localStorage.removeItem('heroTurn'); } catch (e2) {}
+    toast('Character saved! Loading it…'); setTimeout(() => location.reload(), 900);
+  } catch (err) { toast('Could not read that file. Upload a .glb character.', 3500); }
+});
+$('charReset').addEventListener('click', async () => { await charPut(null); toast('Back to the default character…'); setTimeout(() => location.reload(), 700); });
+$('charTurn').addEventListener('click', () => {
+  let t = 0; try { t = (+localStorage.getItem('heroTurn') || 0) ^ 1; localStorage.setItem('heroTurn', t); } catch (e) {}
+  toast('Turning the character around…'); setTimeout(() => location.reload(), 700);
+});
 
 // ---------- your armor shows on the character ----------
 function applyArmorLook(root, ar) {

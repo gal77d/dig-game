@@ -185,6 +185,12 @@ body.busy #side,body.busy #hud{opacity:0;pointer-events:none}
 #stormSide b{font-size:11px;color:#fff;font-variant-numeric:tabular-nums}
 body.storm #stormSide{background:linear-gradient(180deg,#5b1aa8,#c2187a);border-color:rgba(255,255,255,.35);box-shadow:0 0 18px -4px #c04cff}
 .ccm{position:absolute;top:5px;left:6px;font-size:13px;filter:drop-shadow(0 0 4px rgba(0,0,0,.8))}
+.charBox{padding:10px 0;border-bottom:1px solid rgba(255,255,255,.06)}
+.charHelp{font-size:12px;color:#a8a395;line-height:1.4;margin:0 0 10px}
+.charHelp b{color:#e8e3d6}
+.charBtns{display:flex;gap:8px;align-items:stretch}
+.charBtns .btn{display:flex;align-items:center;justify-content:center}
+#sheet{max-height:88vh;overflow-y:auto}
 /* World boss pill */
 #bossPill{position:fixed;left:12px;top:calc(env(safe-area-inset-top) + 64px);z-index:10;display:none;align-items:center;gap:8px;padding:8px 12px;font-size:13px;font-weight:800;color:#ffd0d0;border-color:rgba(255,60,60,.5)!important;box-shadow:0 0 20px -6px #ff3030;max-width:calc(100% - 90px)}
 #bossArrow{display:inline-block;font-size:16px;color:#ff5050;transition:transform .3s}
@@ -280,6 +286,15 @@ body.storm #stormGlow{display:block}
     <div class="row"><span>Sound</span><div class="switch on" id="swSound"></div></div>
     <div class="row"><span>Shared world</span><span style="color:#a8a395;font-size:13px">Same finds for every player</span></div>
     <div class="row"><span>⚡ Next Mutation Storm</span><span id="stormRow" style="color:#d9b8ff;font-size:13px;font-variant-numeric:tabular-nums"></span></div>
+    <div class="charBox">
+      <div class="row" style="border:0;padding-bottom:4px"><span>My character</span><span id="charState" style="color:#a8a395;font-size:13px">Default</span></div>
+      <div class="charHelp">Make a 3D you from a selfie for free at <b>avaturn.me</b> or <b>MetaPerson</b> (avatarsdk.com), download it as a <b>.glb</b> file, then upload it here. Each player uploads their own on their phone.</div>
+      <div class="charBtns">
+        <label class="btn primary" id="charUp" style="margin:0;flex:1;text-align:center">Upload .glb<input type="file" id="charFile" accept=".glb,model/gltf-binary,application/octet-stream" hidden></label>
+        <button class="btn" id="charTurn" style="margin:0;background:rgba(255,255,255,.08);color:#f4f1ea;flex:none;width:auto;padding:0 14px">↻ Turn</button>
+        <button class="btn" id="charReset" style="margin:0;background:rgba(255,255,255,.08);color:#f4f1ea;flex:none;width:auto;padding:0 14px">Default</button>
+      </div>
+    </div>
     <div class="row"><span>Version</span><span id="ver" style="color:#a8a395"></span></div>
     <button class="btn primary" id="openCol" style="margin-top:16px">Open collection</button>
     <button class="btn" id="closeMenu" style="background:rgba(255,255,255,.08);color:#f4f1ea">Close</button>
@@ -358,7 +373,7 @@ body.storm #stormGlow{display:block}
 <script>
 // Always pick up the newest version: check for an updated service worker
 // on every launch and reload once when it takes over.
-window.APP_VERSION = '32';
+window.APP_VERSION = '33';
 document.getElementById('ver').textContent = window.APP_VERSION;
 if ('serviceWorker' in navigator) {
   let reloaded = false;
@@ -366,6 +381,6 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 }
 </script>
-<script type="module" src="js/game.js?v=32"></script>
+<script type="module" src="js/game.js?v=33"></script>
 </body>
 </html>

@@ -4,7 +4,33 @@ import * as THREE from 'three';
 // (Mixamo / Ready Player Me style), even if their bones are oriented differently.
 // Each frame: take how far every source bone has turned from its rest pose (in world space)
 // and apply that same turn to the matching target bone's rest pose.
-const clean = n => n.replace(/^mixamorig:?/, '').replace(/^.*:/, '');
+// Bone names differ between avatar makers (Mixamo, Ready Player Me, Avaturn, Unreal-style, VRM).
+// Turn them all into the Mixamo names.
+const ALIAS = {
+  pelvis: 'Hips', hips: 'Hips', root_hips: 'Hips',
+  spine: 'Spine', spine_01: 'Spine', spine01: 'Spine', spine1: 'Spine1', spine_02: 'Spine1', spine02: 'Spine1', chest: 'Spine1',
+  spine2: 'Spine2', spine_03: 'Spine2', spine03: 'Spine2', upperchest: 'Spine2',
+  neck: 'Neck', neck_01: 'Neck', neck01: 'Neck', head: 'Head'
+};
+const SIDE = {
+  shoulder: 'Shoulder', clavicle: 'Shoulder',
+  arm: 'Arm', upperarm: 'Arm', forearm: 'ForeArm', lowerarm: 'ForeArm', hand: 'Hand',
+  upleg: 'UpLeg', upperleg: 'UpLeg', thigh: 'UpLeg', leg: 'Leg', lowerleg: 'Leg', calf: 'Leg', shin: 'Leg',
+  foot: 'Foot', toebase: 'ToeBase', toes: 'ToeBase', ball: 'ToeBase'
+};
+export const clean = n => {
+  let b = n.replace(/^mixamorig[:_]?/i, '').replace(/^.*[:|]/, '');
+  const low = b.toLowerCase();
+  if (ALIAS[low]) return ALIAS[low];
+  let m = low.match(/^(left|right)_?(.+)$/) || null, side, rest;
+  if (m) { side = m[1]; rest = m[2]; }
+  else if ((m = low.match(/^(.+?)[_.]?(l|r)$/))) { side = m[2] === 'l' ? 'left' : 'right'; rest = m[1]; }
+  if (side) {
+    rest = rest.replace(/[_.]/g, '');
+    if (SIDE[rest]) return (side === 'left' ? 'Left' : 'Right') + SIDE[rest];
+  }
+  return b;
+};
 
 export class Retargeter {
   constructor(source, target) {
