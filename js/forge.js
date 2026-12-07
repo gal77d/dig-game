@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=29';
-import { lazyThumb } from './matmodels.js?v=29';
-import { ForgeScene } from './forgescene.js?v=29';
-import { makeFindMesh } from './items.js?v=29';
-import { buildMaterialModel } from './matmodels.js?v=29';
-import { CMUT, CMUTS, MUT_RARITY, describe, FORMS, FORM_COLORS, formReq, SWORDS, ARMORS, typeName, swordDmg, armorStats, forgeLevel, buildSwordModel, buildArmorModel, gearImage } from './gear.js?v=29';
+import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=30';
+import { lazyThumb } from './matmodels.js?v=30';
+import { ForgeScene } from './forgescene.js?v=30';
+import { makeFindMesh } from './items.js?v=30';
+import { buildMaterialModel } from './matmodels.js?v=30';
+import { CMUT, CMUTS, MUT_RARITY, describe, FORMS, FORM_COLORS, formReq, SWORDS, ARMORS, typeName, swordDmg, armorStats, forgeLevel, buildSwordModel, buildArmorModel, gearImage } from './gear.js?v=30';
 
 // =====================================================================
 // Forge: put 3–4 materials in the crucible, play smelt → pour → hammer,
@@ -437,7 +437,7 @@ function renderMeltTab(body) {
   body.append(el('div', 'hintTxt', 'Melting destroys the find and turns it into materials. Rarer finds and mutations give better materials.'));
   const groups = {};
   ctx.getCollection().forEach((c, i) => {
-    const key = c.id + '|' + (c.muts || []).join(',');
+    const key = c.id + '|' + (c.muts || []).join(',') + '|' + (c.cmut || '');
     (groups[key] = groups[key] || { c, idxs: [] }).idxs.push(i);
   });
   const keys = Object.keys(groups);
@@ -449,14 +449,15 @@ function renderMeltTab(body) {
     const r = el('div', 'row2');
     const img = el('img'); img.src = ctx.thumb(c.id);
     const g = el('div', 'grow');
+    const cm = c.cmut ? CMUT[c.cmut] : null;
     g.append(el('div', 't1', ((c.muts || []).length ? c.muts.map(x => x[0].toUpperCase() + x.slice(1)).join(' ') + ' ' : '') + f.name + ` ×${idxs.length}`),
-             el('div', 't2', res ? `→ ${res.qty}× ${res.mat.name}` : 'Cannot be melted'));
+             el('div', 't2', res ? `${cm ? mutTag(c.cmut) + ' ' : ''}→ ${res.qty}× ${cm ? cm.label + ' ' : ''}${res.mat.name}` : 'Cannot be melted'));
     const b = el('button', '', 'Melt'); b.disabled = !res;
     b.onclick = () => {
       const col = ctx.getCollection();
       col.splice(idxs[idxs.length - 1], 1);
       ctx.setCollection(col);
-      ctx.addMaterial(res.mat, res.qty);
+      ctx.addMaterial(res.mat, res.qty, c.cmut || null);
       addForgeXp(5 + res.mat.tier * 6);
       playMelt(c, f, res);
     };
@@ -537,13 +538,14 @@ function playMelt(c, f, res) {
   setTimeout(() => ctx.beep(140, 1.2, 0.1, 'sawtooth'), 1200);
   scene3d.meltFind(find, mat, () => {
     [523, 659, 784].forEach((fq, i) => setTimeout(() => ctx.beep(fq, 0.2, 0.14, 'triangle'), i * 110));
-    $('fgTitle').textContent = res.mat.name;
-    $('fgHelp').textContent = `You got ${res.qty}× ${res.mat.name}`;
+    const mn = (c.cmut ? CMUT[c.cmut].label + ' ' : '') + res.mat.name;
+    $('fgTitle').textContent = mn;
+    $('fgHelp').textContent = `You got ${res.qty}× ${mn}`;
     const r = $('fgResult'); r.innerHTML = ''; r.style.display = 'flex';
     const q = el('div', 'q', MAT_TIERS[res.mat.tier].label); q.style.background = MAT_TIERS[res.mat.tier].color;
     const done = el('button', 'bigBtn', 'Done');
     done.onclick = () => { scene3d.clearMelt(); $('fg').style.display = 'none'; scene3d.stop(); renderForge(); };
-    r.append(q, el('div', 'nm', `${res.qty}× ${res.mat.name}`), el('div', 'hintTxt', `${f.name} melted down. The material is in your bag.`), done);
+    r.append(q, el('div', 'nm', `${res.qty}× ${mn}`), ...(c.cmut ? [el('div', 'mutLine', `${mutTag(c.cmut)} the mutation moved into the material`)] : []), el('div', 'hintTxt', `${f.name} melted down. The material is in your bag.`), done);
   });
 }
 

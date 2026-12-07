@@ -184,6 +184,7 @@ body.busy #side,body.busy #hud{opacity:0;pointer-events:none}
 #stormSide small{font-size:8px;letter-spacing:.05em}
 #stormSide b{font-size:11px;color:#fff;font-variant-numeric:tabular-nums}
 body.storm #stormSide{background:linear-gradient(180deg,#5b1aa8,#c2187a);border-color:rgba(255,255,255,.35);box-shadow:0 0 18px -4px #c04cff}
+.ccm{position:absolute;top:5px;left:6px;font-size:13px;filter:drop-shadow(0 0 4px rgba(0,0,0,.8))}
 /* World boss pill */
 #bossPill{position:fixed;left:12px;top:calc(env(safe-area-inset-top) + 64px);z-index:10;display:none;align-items:center;gap:8px;padding:8px 12px;font-size:13px;font-weight:800;color:#ffd0d0;border-color:rgba(255,60,60,.5)!important;box-shadow:0 0 20px -6px #ff3030;max-width:calc(100% - 90px)}
 #bossArrow{display:inline-block;font-size:16px;color:#ff5050;transition:transform .3s}
@@ -357,7 +358,7 @@ body.storm #stormGlow{display:block}
 <script>
 // Always pick up the newest version: check for an updated service worker
 // on every launch and reload once when it takes over.
-window.APP_VERSION = '29';
+window.APP_VERSION = '30';
 document.getElementById('ver').textContent = window.APP_VERSION;
 if ('serviceWorker' in navigator) {
   let reloaded = false;
@@ -365,6 +366,6 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 }
 </script>
-<script type="module" src="js/game.js?v=29"></script>
+<script type="module" src="js/game.js?v=30"></script>
 </body>
 </html>

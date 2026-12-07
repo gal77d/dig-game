@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=29';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=29';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=29';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=29';
-import { Retargeter } from './retarget.js?v=29';
-import { Arena } from './arena.js?v=29';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=29';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=29';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=30';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=30';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=30';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=30';
+import { Retargeter } from './retarget.js?v=30';
+import { Arena } from './arena.js?v=30';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=30';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=30';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -953,7 +953,7 @@ function poseShovel(dt) {
 const MAT_TO_RAR = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'mythic', 'mythic', 'mythic', 'mythic'];
 let currentMat = null, currentQty = 0, currentMatMut = null;
 const mini = { zone: 0.5, zoneVel: 0, zoneTarget: 0.5, nextMove: 0, mark: 0.5, markTarget: 0.5, prog: 0.3, t: 0, cfg: null, wasIn: false };
-let currentMuts = [];
+let currentMuts = [], currentCmut = null;
 let currentValue = 0;
 
 function startDig(item) {
@@ -972,7 +972,8 @@ function startDig(item) {
     currentQty = Math.max(currentQty, Math.round(currentQty * (1 + det.luck * 0.5)));
     currentFind = { rar: MAT_TO_RAR[currentMat.tier] };
     currentMuts = [];
-  } else { seeded(sd, () => { currentFind = pickFind(0); currentMuts = rollMutations(sharedStorm()); }); }
+  } else { seeded(sd, () => { currentFind = pickFind(0); currentMuts = rollMutations(sharedStorm()); currentCmut = rollMatMutation(sharedStorm()); }); }
+  if (item.kind !== 'find') currentCmut = null;
   currentValue = currentFind === BATTERY || currentMat ? 0 : valueOf(currentFind, currentMuts);
   const base = RARITY[currentFind.rar];
   const hard = 1 + currentMuts.length * 0.12;
@@ -1086,7 +1087,8 @@ function showFound() {
   state = 'found';
   const f = currentFind;
   const isNew = f !== BATTERY && !collection.some(c => c.id === f.id);
-  if (f !== BATTERY) { collection.push({ id: f.id, muts: currentMuts, value: currentValue, t: Date.now() }); saveCollection(); }
+  if (f !== BATTERY) { collection.push({ id: f.id, muts: currentMuts, cmut: currentCmut || undefined, value: currentValue, t: Date.now() }); saveCollection(); }
+  if (currentCmut) save.seenMut[currentCmut] = 1, persist();
   updateCount();
   $('panel').style.display = 'none';
   $('fRar').textContent = RARITY[f.rar].label + (isNew ? ' · NEW' : '');
@@ -1096,9 +1098,14 @@ function showFound() {
   $('fDesc').textContent = f.desc;
   const mu = $('fMuts'); mu.innerHTML = '';
   currentMuts.forEach(id => { const ch = document.createElement('span'); ch.className = 'mchip'; ch.style.background = MUT[id].color; ch.textContent = `${MUT[id].label} ×${MUT[id].mult}`; mu.append(ch); });
+  if (currentCmut && f !== BATTERY) {
+    const cm = CMUT[currentCmut];
+    const ch = document.createElement('span'); ch.className = 'mchip'; ch.style.background = cm.color; ch.textContent = `${cm.icon} ${cm.label} · ${MUT_RARITY[cm.r].label}`; mu.append(ch);
+    $('fDesc').innerHTML = `${f.desc}<br><b style="color:${cm.color}">${cm.icon} ${cm.label} mutation:</b> melt it in the Forge to get a ${cm.label} material for swords and armor.`;
+  }
   $('fValue').innerHTML = f === BATTERY ? 'Power-up' : `<span class="coin"></span>${fmt(currentValue)}`;
   $('fImg').src = thumb(f.id, false, currentMuts);
-  popCard((RARITY[f.rar] || RARITY.common).color, ['rare', 'epic', 'legendary', 'mythic'].includes(f.rar) || currentMuts.length > 0);
+  popCard(currentCmut && f !== BATTERY ? CMUT[currentCmut].color : (RARITY[f.rar] || RARITY.common).color, ['rare', 'epic', 'legendary', 'mythic'].includes(f.rar) || currentMuts.length > 0 || !!currentCmut);
 }
 $('nextBtn').addEventListener('click', () => {
   $('found').style.display = 'none';
@@ -1797,8 +1804,8 @@ function openCollection() {
   });
   const owned = {};
   collection.forEach(c => {
-    const o = owned[c.id] || (owned[c.id] = { n: 0, best: 0, muts: new Set() });
-    o.n++; o.best = Math.max(o.best, c.value || 0); (c.muts || []).forEach(m => o.muts.add(m));
+    const o = owned[c.id] || (owned[c.id] = { n: 0, best: 0, muts: new Set(), cm: new Set() });
+    o.n++; o.best = Math.max(o.best, c.value || 0); (c.muts || []).forEach(m => o.muts.add(m)); if (c.cmut) o.cm.add(c.cmut);
   });
   const discovered = Object.keys(owned).length;
   $('colStats').innerHTML = `Discovered <b>${discovered}/${FINDS.length}</b> · Worth <span class="coin"></span><b>${fmt(totalValue())}</b>`;
@@ -1816,6 +1823,7 @@ function openCollection() {
       const meta = document.createElement('div'); meta.className = 'cmeta';
       meta.innerHTML = o ? `×${o.n} · <span class="coin"></span>${fmt(o.best)}` : `<span class="coin"></span>${fmt(f.value)}`;
       card.append(img, name, meta);
+      if (o && o.cm.size) { const b = document.createElement('div'); b.className = 'ccm'; b.textContent = [...o.cm].map(id => CMUT[id].icon).join(''); card.append(b); }
       if (o && o.muts.size) {
         const mm = document.createElement('div'); mm.className = 'cmuts';
         [...o.muts].forEach(id => { const d = document.createElement('i'); d.style.background = MUT[id].color; d.title = MUT[id].label; mm.append(d); });
@@ -2022,5 +2030,5 @@ function equipDetector(d) {
   toast(`Equipped: ${d.name}`);
 }
 
-window.__game = { tapMarker, get bosses() { return bosses; }, startBossFight, useAbility, get stormOn() { return stormOn(); }, get revealed() { return revealed; },  get save() { return save; }, addMaterial, get fight() { return fight; }, get items() { return items; }, get map() { return map; }, get state() { return state; }, get player() { return player; }, set player(p) { player = p; }, startDig, get dug() { return [currentMat && currentMat.name, currentQty, currentMatMut, currentFind && currentFind.name, currentMuts.join()]; }, get bones() { return bones; } };
+window.__game = { tapMarker, get bosses() { return bosses; }, startBossFight, useAbility, get stormOn() { return stormOn(); }, get revealed() { return revealed; },  get save() { return save; }, addMaterial, get fight() { return fight; }, get items() { return items; }, get map() { return map; }, get state() { return state; }, get player() { return player; }, set player(p) { player = p; }, startDig, get dug() { return [currentMat && currentMat.name, currentQty, currentMatMut, currentFind && currentFind.name, currentMuts.join(), currentCmut]; }, get bones() { return bones; } };
 
