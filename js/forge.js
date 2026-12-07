@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=33';
-import { lazyThumb } from './matmodels.js?v=33';
-import { ForgeScene } from './forgescene.js?v=33';
-import { makeFindMesh } from './items.js?v=33';
-import { buildMaterialModel } from './matmodels.js?v=33';
-import { CMUT, CMUTS, MUT_RARITY, describe, FORMS, FORM_COLORS, formReq, SWORDS, ARMORS, typeName, swordDmg, armorStats, forgeLevel, buildSwordModel, buildArmorModel, gearImage } from './gear.js?v=33';
+import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=34';
+import { lazyThumb } from './matmodels.js?v=34';
+import { ForgeScene } from './forgescene.js?v=34';
+import { makeFindMesh } from './items.js?v=34';
+import { buildMaterialModel } from './matmodels.js?v=34';
+import { CMUT, CMUTS, MUT_RARITY, describe, FORMS, FORM_COLORS, formReq, SWORDS, ARMORS, typeName, swordDmg, armorStats, forgeLevel, buildSwordModel, buildArmorModel, gearImage } from './gear.js?v=34';
 
 // =====================================================================
 // Forge: put 3–4 materials in the crucible, play smelt → pour → hammer,
