@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=36';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=36';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=36';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=36';
-import { Retargeter, clean as boneKey } from './retarget.js?v=36';
-import { Arena } from './arena.js?v=36';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=36';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=36';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=37';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=37';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=37';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=37';
+import { Retargeter, clean as boneKey } from './retarget.js?v=37';
+import { Arena } from './arena.js?v=37';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=37';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=37';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -1708,6 +1708,7 @@ function makeBossMarker(b) {
   g.userData = { ring, ring2, skull, beam };
   return g;
 }
+let arrowRot = 0;
 function updateMarkers(now, S) {
   const live = new Set();
   if (state === 'search') for (const it of items) {
@@ -1742,7 +1743,11 @@ function updateMarkers(now, S) {
     let nb = null, nd = Infinity; for (const b of bosses) { const d = distM(player, b.pos); if (d < nd) { nd = d; nb = b; } }
     pill.style.display = 'flex';
     $('bossDist').textContent = `${nb.name} · ${Math.round(nd)} m`;
-    $('bossArrow').style.transform = `rotate(${angDiff(bearingDeg(player, nb.pos), map.getBearing())}deg)`;
+    // relative to where your phone points (compass), so it keeps working even after you move the map
+    const ref = heading != null ? heading : map.getBearing();
+    const want = angDiff(bearingDeg(player, nb.pos), ref);
+    arrowRot += angDiff(want, arrowRot);          // no spinning the long way round
+    $('bossArrow').style.transform = `rotate(${arrowRot}deg)`;
   } else pill.style.display = 'none';
 }
 // tap a marked spot to dig (or a world boss to fight it)

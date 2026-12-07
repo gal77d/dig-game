@@ -195,7 +195,7 @@ body.storm #stormSide{background:linear-gradient(180deg,#5b1aa8,#c2187a);border-
 #bossPill{cursor:pointer}
 /* World boss pill */
 #bossPill{position:fixed;left:12px;top:calc(env(safe-area-inset-top) + 64px);z-index:10;display:none;align-items:center;gap:8px;padding:8px 12px;font-size:13px;font-weight:800;color:#ffd0d0;border-color:rgba(255,60,60,.5)!important;box-shadow:0 0 20px -6px #ff3030;max-width:calc(100% - 90px)}
-#bossArrow{display:inline-block;font-size:16px;color:#ff5050;transition:transform .3s}
+#bossArrow{display:inline-block;font-size:16px;color:#ff5050;transition:transform .25s linear}
 #bossDist{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* Mutation Storm */
@@ -376,7 +376,7 @@ body.storm #stormGlow{display:block}
 <script>
 // Always pick up the newest version: check for an updated service worker
 // on every launch and reload once when it takes over.
-window.APP_VERSION = '36';
+window.APP_VERSION = '37';
 document.getElementById('ver').textContent = window.APP_VERSION;
 if ('serviceWorker' in navigator) {
   let reloaded = false;
@@ -384,6 +384,6 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 }
 </script>
-<script type="module" src="js/game.js?v=36"></script>
+<script type="module" src="js/game.js?v=37"></script>
 </body>
 </html>
