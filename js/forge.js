@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=39';
-import { lazyThumb } from './matmodels.js?v=39';
-import { ForgeScene } from './forgescene.js?v=39';
-import { makeFindMesh } from './items.js?v=39';
-import { buildMaterialModel } from './matmodels.js?v=39';
-import { CMUT, CMUTS, MUT_RARITY, describe, FORMS, FORM_COLORS, formReq, SWORDS, ARMORS, typeName, swordDmg, armorStats, forgeLevel, buildSwordModel, buildArmorModel, gearImage } from './gear.js?v=39';
+import { MATERIALS, MAT_TIERS, TRAITS, matIcon, meltResult } from './materials.js?v=40';
+import { lazyThumb } from './matmodels.js?v=40';
+import { ForgeScene } from './forgescene.js?v=40';
+import { makeFindMesh } from './items.js?v=40';
+import { buildMaterialModel } from './matmodels.js?v=40';
+import { CMUT, CMUTS, MUT_RARITY, describe, FORMS, FORM_COLORS, formReq, SWORDS, ARMORS, typeName, swordDmg, armorStats, forgeLevel, buildSwordModel, buildArmorModel, gearImage } from './gear.js?v=40';
 
 // =====================================================================
 // Forge: put 3–4 materials in the crucible, play smelt → pour → hammer,
@@ -275,7 +275,8 @@ export function openForge() { renderForge(); $('forge').style.display = 'flex'; 
 
 function renderForge() {
   const L = forgeLevel(ctx.save.forgeXp);
-  $('forgeLv').innerHTML = `<b>Forge Lv ${L.lv}</b><i><em style="width:${(L.into / L.need * 100).toFixed(1)}%"></em></i><span>${L.into}/${L.need} XP</span>`;
+  const maxed = L.lv >= 60;
+  $('forgeLv').innerHTML = `<b>Forge Lv ${L.lv}</b><i><em style="width:${maxed ? 100 : (L.into / L.need * 100).toFixed(1)}%"></em></i><span>${maxed ? 'MAX' : `${L.into}/${L.need} XP`}</span>`;
   const tabs = $('forgeTabs'); tabs.innerHTML = '';
   [['detector', 'Detector'], ['sword', 'Sword'], ['armor', 'Armor'], ['melt', 'Melt finds'], ['gear', 'My gear']].forEach(([k, label]) => {
     const b = el('button', 'tab' + (tab === k ? ' on' : ''), label);

@@ -1,6 +1,15 @@
 <!DOCTYPE html>
 <html lang="en" dir="ltr">
 <head>
+<script>
+// Test game (?sandbox): its own save, so it never touches the real game
+if (/[?&]sandbox\b/.test(location.search)) {
+  const P = 'sb:', S = Storage.prototype, g = S.getItem, st = S.setItem, r = S.removeItem;
+  S.getItem = function (k) { return g.call(this, P + k); };
+  S.setItem = function (k, v) { return st.call(this, P + k, v); };
+  S.removeItem = function (k) { return r.call(this, P + k); };
+}
+</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Relic Hunter</title>
@@ -196,6 +205,14 @@ body.storm #stormSide{background:linear-gradient(180deg,#5b1aa8,#c2187a);border-
 .seg{display:flex;background:rgba(255,255,255,.08);border-radius:12px;padding:3px;gap:2px}
 .seg button{padding:7px 12px;border-radius:9px;font-size:13px;font-weight:700;color:#a8a395;background:none}
 .seg button.on{background:#e9c46a;color:#1d1a12}
+#sbBox{display:none;padding:6px 0 10px;border-bottom:1px solid rgba(255,255,255,.06)}
+body.sandbox #sbBox{display:block}
+body.sandbox #toSandbox{display:none}
+.sbBtns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sbBtns .btn{margin:0;width:auto;padding:11px 6px;font-size:13px;background:rgba(255,255,255,.08);color:#f4f1ea}
+.sbBtns .btn.on{background:#7ee35a;color:#12200c}
+#sbTag{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 4px);z-index:30;font-size:10px;font-weight:800;letter-spacing:.12em;color:#7ee35a;background:rgba(0,0,0,.5);padding:2px 8px;border-radius:6px;display:none;pointer-events:none}
+body.sandbox #sbTag{display:block}
 /* World boss pill */
 #bossPill{position:fixed;left:12px;top:calc(env(safe-area-inset-top) + 64px);z-index:10;display:none;align-items:center;gap:8px;padding:8px 12px;font-size:13px;font-weight:800;color:#ffd0d0;border-color:rgba(255,60,60,.5)!important;box-shadow:0 0 20px -6px #ff3030;max-width:calc(100% - 90px)}
 #bossArrow{display:inline-block;font-size:16px;color:#ff5050;transition:transform .25s linear}
@@ -253,6 +270,7 @@ body.storm #stormGlow{display:block}
   </button>
 </div>
 
+<div id="sbTag">TEST GAME</div>
 <div id="evBadge" class="glass">⚡ <span id="evTxt"></span></div>
 <button id="backMe" class="glass">◎ Back to me</button>
 <div id="bossPill" class="glass"><span id="bossArrow">▲</span>☠ <span id="bossDist"></span></div>
@@ -291,6 +309,19 @@ body.storm #stormGlow{display:block}
     <div class="row"><span>Camera follows compass</span><div class="switch on" id="swFollow"></div></div>
     <div class="row"><span>Sound</span><div class="switch on" id="swSound"></div></div>
     <div class="row"><span>Map look</span><div class="seg" id="mapLook"><button data-v="game">Game</button><button data-v="google">Streets</button></div></div>
+    <div id="sbBox">
+      <div class="row" style="border:0"><span style="color:#7ee35a;font-weight:800">🧪 TEST GAME</span><span style="color:#a8a395;font-size:12px">separate save · joystick</span></div>
+      <div class="sbBtns">
+        <button class="btn" id="sbStorm">⚡ Storm: off</button>
+        <button class="btn" id="sbBoss">☠ Boss next to me</button>
+        <button class="btn" id="sbSpeed">🏃 Speed: normal</button>
+        <button class="btn" id="sbFill">🎒 Refill everything</button>
+        <button class="btn" id="sbHere">📍 Jump to my GPS</button>
+        <button class="btn" id="sbReset">↺ Reset test game</button>
+      </div>
+      <a class="btn" href="./" style="display:block;text-align:center;margin:8px 0 4px;background:rgba(255,255,255,.08);color:#f4f1ea;text-decoration:none">← Back to the real game</a>
+    </div>
+    <a class="btn" id="toSandbox" href="./?sandbox" style="display:block;text-align:center;margin:10px 0 4px;background:rgba(126,227,90,.15);color:#b6f09c;text-decoration:none">🧪 Open test game (everything unlocked)</a>
     <div class="row"><span>Shared world</span><span style="color:#a8a395;font-size:13px">Same finds for every player</span></div>
     <div class="row"><span>⚡ Next Mutation Storm</span><span id="stormRow" style="color:#d9b8ff;font-size:13px;font-variant-numeric:tabular-nums"></span></div>
     <div class="charBox">
@@ -380,7 +411,7 @@ body.storm #stormGlow{display:block}
 <script>
 // Always pick up the newest version: check for an updated service worker
 // on every launch and reload once when it takes over.
-window.APP_VERSION = '39';
+window.APP_VERSION = '40';
 document.getElementById('ver').textContent = window.APP_VERSION;
 if ('serviceWorker' in navigator) {
   let reloaded = false;
@@ -388,6 +419,6 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 }
 </script>
-<script type="module" src="js/game.js?v=39"></script>
+<script type="module" src="js/game.js?v=40"></script>
 </body>
 </html>

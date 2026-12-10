@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=39';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=39';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor } from './forge.js?v=39';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, stormInfo } from './gear.js?v=39';
-import { Retargeter, clean as boneKey } from './retarget.js?v=39';
-import { Arena } from './arena.js?v=39';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=39';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=39';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=40';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=40';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=40';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=40';
+import { Retargeter, clean as boneKey } from './retarget.js?v=40';
+import { Arena } from './arena.js?v=40';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=40';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=40';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -17,9 +17,12 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 // =====================================================================
 const PARAMS = new URLSearchParams(location.search);
 const OFFLINE = PARAMS.has('offline');                       // blank map, for testing without internet
-const TEST = PARAMS.has('test');                             // dev only: joystick instead of GPS
-const FORCE_STORM = PARAMS.has('storm');                     // dev only: Mutation Storm right now
-const FORCE_BOSS = PARAMS.has('boss');                       // dev only: a world boss next to you
+const SANDBOX = PARAMS.has('sandbox');                       // the test game: own save, everything unlocked, joystick
+const TEST = PARAMS.has('test') || SANDBOX;                  // joystick instead of GPS
+let FORCE_STORM = PARAMS.has('storm');                       // Mutation Storm right now (test game can switch it)
+let FORCE_BOSS = PARAMS.has('boss');                         // a world boss next to you
+let sbSpeed = 1;                                             // test game: joystick speed multiplier
+if (SANDBOX) document.body.classList.add('sandbox');
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const DEFAULT_START = { lat: 32.0853, lon: 34.7818 };        // Tel Aviv, until GPS answers
 const HERO_URL = 'models/hero.glb';                         // realistic avatar (Ready Player Me style rig)
@@ -51,6 +54,43 @@ function addMaterial(m, qty, mut) {
   save.seen[m.idx] = 1; persist();
 }
 // older saves had no value: fill it in
+// ---------- test game: everything unlocked ----------
+function fillSandbox() {
+  MATERIALS.forEach(m => { save.mats[m.idx] = 60; save.seen[m.idx] = 1; });
+  const strong = MATERIALS.filter(m => m.tier >= 5).sort((a, b) => b.tier - a.tier || b.mult - a.mult);
+  CMUTS.forEach((mu, i) => { const m = strong[i % strong.length]; save.mmats[m.idx + ':' + mu.id] = 40; save.seenMut[mu.id] = 1; });
+  save.forgeXp = 3e6;
+  // every detector
+  save.detectors = DETECTOR_CLASSES.map((k, i) => ({ id: 'sbD' + i, name: k.id + ' Detector', cls: k.id, quality: 'Masterwork', color: '#2d3036', color2: k.color,
+    range: k.range, zone: k.zone, luck: k.luck, traits: [], value: 1000 * (i + 1), tier: Math.min(9, Math.floor(i / 2)) }));
+  save.equipped = save.detectors[save.detectors.length - 1].id;
+  // a sword for every mutation (best form, ★10), plus one with two secret mutations
+  const top = MATERIALS.filter(m => m.tier === 9);
+  save.swords = CMUTS.map((mu, i) => {
+    const style = i % 25, form = 19, grade = 10, typeId = style * 20 + form, m1 = top[i % top.length];
+    return { id: 'sbS' + i, kind: 'sword', typeId, style, form, grade, name: `${mu.label} ${typeName('sword', typeId)} ★10`, muts: [mu.id], color: m1.color, color2: '#e6b422',
+      mutColor: mu.color, glow: true, tier: 9, value: 50000, dmg: swordDmg(form, SWORDS[style], grade) };
+  });
+  save.swords.push({ id: 'sbSX', kind: 'sword', typeId: 24 * 20 + 19, style: 24, form: 19, grade: 10, name: 'Genesis Runeblade ★10 (two powers)', muts: ['genesis', 'singularity'],
+    color: '#ffffff', color2: '#ff9dff', mutColor: '#ffffff', glow: true, tier: 9, value: 99999, dmg: swordDmg(19, SWORDS[24], 10) });
+  save.eqSword = 'sbSX';
+  // armor: every design at its best, each with a different power
+  save.armors = ARMORS.map((st, i) => {
+    const mu = CMUTS[(i * 2 + 1) % CMUTS.length], typeId = i * 20 + 19;
+    return { id: 'sbA' + i, kind: 'armor', typeId, style: i, form: 19, grade: 10, name: `${typeName('armor', typeId)} ★10`, muts: [mu.id], color: top[i % top.length].color, color2: '#e6b422',
+      mutColor: mu.color, glow: true, tier: 9, value: 50000, ...armorStats(19, st, 10) };
+  });
+  save.eqArmor = 'sbA24';
+  for (let i = 0; i < 500; i++) { save.seenGear['sword' + i] = 1; save.seenGear['armor' + i] = 1; }
+  // every find, some with mutations, some with a combat mutation for melting
+  collection = FINDS.map((f, i) => {
+    const muts = i % 3 === 0 ? [MUTATIONS[i % MUTATIONS.length].id] : [];
+    return { id: f.id, muts, cmut: i % 4 === 0 ? CMUTS[i % CMUTS.length].id : undefined, value: valueOf(f, muts), t: Date.now() };
+  });
+  saveCollection();
+  save.sbSeeded = 1; persist();
+}
+if (SANDBOX && !save.sbSeeded) fillSandbox();
 collection.forEach(c => { if (c.value == null && BY_ID[c.id]) c.value = valueOf(BY_ID[c.id], c.muts); if (!c.muts) c.muts = []; });
 const fmt = n => n.toLocaleString('en-US');
 function totalValue() { return collection.reduce((s, c) => s + (c.value || 0), 0); }
@@ -108,7 +148,7 @@ let joy = { x: 0, y: 0, active: false };
 // Start: straight into the map
 // =====================================================================
 updateCount();
-if (TEST) { player = { lat: 32.0985, lon: 34.8090 }; }
+if (TEST) { player = SANDBOX ? { lat: 32.1663, lon: 34.8436 } : { lat: 32.0985, lon: 34.8090 }; }
 else startGPS();
 initMap();
 
@@ -504,6 +544,7 @@ function scanWorld(force) {
 const BOSS_CELL = 700, BOSS_WIN = 7200, BOSS_CHANCE = 0.1, BOSS_SEE = 900;
 const BOSS_NAMES = ['Colossus', 'Behemoth', 'Titan', 'Warden', 'Leviathan', 'Overlord', 'Juggernaut'];
 let bosses = [];
+let sbBossN = 0;
 const announced = {};
 function bossAt(cx, cy, win) {
   const seed = h32(cx + 50021, cy, win * 7 + 3);
@@ -535,7 +576,7 @@ function scanBosses() {
       if (b && !dug[b.id] && distM(player, b.pos) < BOSS_SEE) list.push(b);
     }
   if (FORCE_BOSS) {
-    const id = 'Btest_' + win;
+    const id = 'Btest_' + win + '_' + sbBossN;
     if (!dug[id]) list.push(bosses.find(b => b.id === id) || makeBoss(id, offsetLL(player, 25, 0), 12345 + win, 0.5));
   }
   bosses = list;
@@ -942,7 +983,7 @@ function updatePlayer(dt) {
   if (mode === 'test') {
     const mag = Math.hypot(joy.x, joy.y);
     if (mag > 0.1) {
-      const v = mag > 0.85 ? 3.6 : 1.4;
+      const v = (mag > 0.85 ? 3.6 : 1.4) * sbSpeed;
       const ang = camBearing + toDeg(Math.atan2(joy.x, -joy.y));
       player = offsetLL(player, v * dt, ang);
       facing = ang;
@@ -1922,6 +1963,28 @@ $('menuBtn').addEventListener('click', openMenu);
 $('closeMenu').addEventListener('click', closeMenu);
 $('menu').addEventListener('click', e => { if (e.target.id === 'menu') closeMenu(); });
 function openMenu() { $('menu').style.display = 'block'; }
+if (SANDBOX) {
+  const label = () => {
+    $('sbStorm').textContent = `⚡ Storm: ${FORCE_STORM ? 'ON' : 'off'}`; $('sbStorm').classList.toggle('on', FORCE_STORM);
+    $('sbSpeed').textContent = `🏃 Speed: ${sbSpeed === 1 ? 'normal' : '×' + sbSpeed}`; $('sbSpeed').classList.toggle('on', sbSpeed > 1);
+  };
+  label();
+  $('sbStorm').addEventListener('click', () => { FORCE_STORM = !FORCE_STORM; try { localStorage.removeItem('stormSeen'); } catch (e) {} label(); if (FORCE_STORM) closeMenu(); });
+  $('sbBoss').addEventListener('click', () => { FORCE_BOSS = true; sbBossN++; scanBosses(); closeMenu(); });
+  $('sbSpeed').addEventListener('click', () => { sbSpeed = sbSpeed === 1 ? 3 : sbSpeed === 3 ? 8 : 1; label(); });
+  $('sbFill').addEventListener('click', () => { fillSandbox(); toast('Everything refilled: materials, mutations, detectors, swords, armor and finds.'); });
+  $('sbHere').addEventListener('click', () => {
+    if (!navigator.geolocation) { toast('No GPS here'); return; }
+    toast('Finding you…');
+    navigator.geolocation.getCurrentPosition(p => { player = { lat: p.coords.latitude, lon: p.coords.longitude }; setOrigin(player); scanWorld(true); closeMenu(); toast('Moved to your GPS spot'); },
+      () => toast('Could not get your GPS'), { enableHighAccuracy: true, timeout: 10000 });
+  });
+  $('sbReset').addEventListener('click', () => {
+    const keys = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('sb:')) keys.push(k.slice(3)); }
+    keys.forEach(k => localStorage.removeItem(k));
+    toast('Resetting the test game…'); setTimeout(() => location.reload(), 600);
+  });
+}
 function closeMenu() { $('menu').style.display = 'none'; }
 
 // ---------- Collection: every item in the game, scrollable ----------
