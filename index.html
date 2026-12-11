@@ -219,6 +219,11 @@ body.sandbox #sbTag{display:block}
 #helloGo{padding:16px 54px;border-radius:18px;font-size:22px;font-weight:900;color:#1d1a12;background:#e9c46a;box-shadow:0 8px 24px rgba(0,0,0,.4)}
 @keyframes hPop{from{transform:scale(.4);opacity:0}to{transform:none;opacity:1}}
 #wxRow{font-size:12px;color:#cfd8e6;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#raidList{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:6px;font-size:11px;color:#cfc9bb}
+#raidList:empty{display:none}
+#raidList b{color:#ffd76a}
+#fight.raidFight #fTop{box-shadow:0 0 0 2px #ffd76a,0 0 34px -4px #ff3fd0}
+#fight.raidFight #mHp{background:linear-gradient(90deg,#7a1fd0,#ff3fd0,#ffd76a)}
 /* World boss pill */
 #bossPill{position:fixed;left:12px;top:calc(env(safe-area-inset-top) + 64px);z-index:10;display:none;align-items:center;gap:8px;padding:8px 12px;font-size:13px;font-weight:800;color:#ffd0d0;border-color:rgba(255,60,60,.5)!important;box-shadow:0 0 20px -6px #ff3030;max-width:calc(100% - 90px)}
 #bossArrow{display:inline-block;font-size:16px;color:#ff5050;transition:transform .25s linear}
@@ -326,11 +331,14 @@ body.storm #stormGlow{display:block}
         <button class="btn" id="sbFill">🎒 Refill everything</button>
         <button class="btn" id="sbHere">📍 Jump to my GPS</button>
         <button class="btn" id="sbReset">↺ Reset test game</button>
-        <button class="btn" id="sbWx" style="grid-column:1/-1">🌦 Weather: real</button>
+        <button class="btn" id="sbWx">🌦 Weather: real</button>
+        <button class="btn" id="sbRaid">👑 Raid boss here</button>
       </div>
       <a class="btn" href="./" style="display:block;text-align:center;margin:8px 0 4px;background:rgba(255,255,255,.08);color:#f4f1ea;text-decoration:none">← Back to the real game</a>
     </div>
     <a class="btn" id="toSandbox" href="./?sandbox" style="display:block;text-align:center;margin:10px 0 4px;background:rgba(126,227,90,.15);color:#b6f09c;text-decoration:none">🧪 Open test game (everything unlocked)</a>
+    <div class="row"><span>Your name (raids)</span><input id="pName" maxlength="16" style="width:150px;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:#f4f1ea;font-size:14px;text-align:right"></div>
+    <div class="row"><span>👑 Raid server</span><span id="raidSrv" style="color:#a8a395;font-size:13px"></span></div>
     <div class="row"><span>Shared world</span><span style="color:#a8a395;font-size:13px">Same finds for every player</span></div>
     <div class="row"><span>⚡ Next Mutation Storm</span><span id="stormRow" style="color:#d9b8ff;font-size:13px;font-variant-numeric:tabular-nums"></span></div>
     <div class="charBox">
@@ -362,6 +370,7 @@ body.storm #stormGlow{display:block}
     <div class="fname"><span id="mName"></span><span id="mTier"></span></div>
     <div class="hp"><i id="mHp"></i><span id="mHpTxt"></span></div>
     <div id="armorFx"></div>
+    <div id="raidList"></div>
   </div>
   <div id="dodge"><div id="dArrow">→</div><div id="dTxt">TILT RIGHT</div></div>
   <div id="ringWrap">
@@ -421,7 +430,7 @@ body.storm #stormGlow{display:block}
 <script>
 // Always pick up the newest version: check for an updated service worker
 // on every launch and reload once when it takes over.
-window.APP_VERSION = '45';
+window.APP_VERSION = '46';
 document.getElementById('ver').textContent = window.APP_VERSION;
 if ('serviceWorker' in navigator) {
   let reloaded = false;
@@ -429,6 +438,6 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 }
 </script>
-<script type="module" src="js/game.js?v=45"></script>
+<script type="module" src="js/game.js?v=46"></script>
 </body>
 </html>

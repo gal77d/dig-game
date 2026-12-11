@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=45';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=45';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=45';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=45';
-import { Retargeter, clean as boneKey } from './retarget.js?v=45';
-import { Arena, monsterType, MONSTERS } from './arena.js?v=45';
-import { initShop, openShop } from './shop.js?v=45';
-import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=45';
-import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=45';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=45';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=45';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=46';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=46';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=46';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=46';
+import { Retargeter, clean as boneKey } from './retarget.js?v=46';
+import { Arena, monsterType, MONSTERS } from './arena.js?v=46';
+import { initShop, openShop } from './shop.js?v=46';
+import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=46';
+import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=46';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=46';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=46';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -581,6 +581,87 @@ function makeBoss(id, pos, seed, x) {
   });
   return { id, pos, mat, mut: mut || 'frosty', qty: 4 + seed % 4, t, name: `${mat.base} ${BOSS_NAMES[seed % BOSS_NAMES.length]}` };
 }
+// =====================================================================
+// RAID bosses: one huge boss that everyone fights together.
+// Its life is kept on our Cloudflare server, so every hit from every
+// player counts. When it dies, everyone who hit it gets the loot.
+// =====================================================================
+const RAID_URL_DEFAULT = '';               // set when the server is up
+let RAID_URL = RAID_URL_DEFAULT;
+try { if (PARAMS.get('raid')) localStorage.setItem('raidUrl', PARAMS.get('raid')); RAID_URL = localStorage.getItem('raidUrl') || RAID_URL_DEFAULT; } catch (e) {}
+const RAID_CELL = 1500, RAID_WIN = 4 * 3600, RAID_CHANCE = 0.25, RAID_SEE = 2500;
+let raidState = {};          // id -> last server answer
+let raidClaimed = {}; try { raidClaimed = JSON.parse(localStorage.getItem('raidClaimed') || '{}'); } catch (e) {}
+let sbRaid = false;
+function playerName() {
+  let n = ''; try { n = localStorage.getItem('playerName') || ''; } catch (e) {}
+  if (!n) { n = 'Player' + Math.floor(1000 + Math.random() * 9000); try { localStorage.setItem('playerName', n); } catch (e) {} }
+  return n;
+}
+async function raidCall(id, max, dmg) {
+  if (!RAID_URL) return null;
+  try {
+    const r = dmg == null ? await fetch(`${RAID_URL}?id=${encodeURIComponent(id)}`)
+      : await fetch(RAID_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, max, name: playerName(), dmg }) });
+    const j = await r.json(); if (j && j.id) raidState[id] = j; return j;
+  } catch (e) { return null; }
+}
+const raidMax = t => Math.round(160 * Math.pow(1.55, t) * 40);
+function raidAt(cx, cy, win) {
+  const seed = h32(cx + 90071, cy - 3, win * 13 + 7);
+  if (seed / 4294967296 >= RAID_CHANCE) return null;
+  const r = mulberry(seed); r();
+  const p = placeOnWay({ lat: (cy + 0.25 + r() * 0.5) * RAID_CELL / M_PER_DEG_LAT, lon: (cx + 0.25 + r() * 0.5) * RAID_CELL / M_PER_DEG_LON }, 300);
+  if (!p) return null;
+  return makeRaid(`R${cx}_${cy}_${win}`, p, seed);
+}
+function makeRaid(id, pos, seed) {
+  const x = (seed % 1000) / 1000, t = x < 0.5 ? 7 : x < 0.85 ? 8 : 9;
+  let mat, mut = null;
+  seeded(seed ^ 0x27d4eb2f, () => {
+    const pool = MATERIALS.filter(m => m.tier === t);
+    let q = Math.random() * pool.reduce((a, m) => a + m.weight, 0);
+    mat = pool.find(m => (q -= m.weight) <= 0) || pool[0];
+    for (let i = 0; i < 20 && !mut; i++) mut = rollMatMutation(true);
+  });
+  return { id, pos, mat, mut: mut || 'glacial', qty: 8, t, raid: true, max: raidMax(t), name: `${mat.base} World Eater` };
+}
+function scanRaids() {
+  if (!RAID_URL) return [];
+  const px = player.lon * M_PER_DEG_LON, py = player.lat * M_PER_DEG_LAT;
+  const win = Math.floor(Date.now() / 1000 / RAID_WIN);
+  const list = [];
+  for (let cx = Math.floor((px - RAID_SEE) / RAID_CELL); cx <= Math.floor((px + RAID_SEE) / RAID_CELL); cx++)
+    for (let cy = Math.floor((py - RAID_SEE) / RAID_CELL); cy <= Math.floor((py + RAID_SEE) / RAID_CELL); cy++) {
+      const old = bosses.find(b => b.id === `R${cx}_${cy}_${win}`);
+      const b = old || raidAt(cx, cy, win);
+      if (b && distM(player, b.pos) < RAID_SEE) list.push(b);
+    }
+  if (sbRaid) { const id = 'RT' + win; list.push(bosses.find(b => b.id === id) || makeRaid(id, offsetLL(player, 30, 90), 4242 + win)); }
+  // ask the server how they are doing; dead ones go away (and pay out if you helped)
+  const alive = [];
+  for (const b of list) {
+    const st = raidState[b.id];
+    if (!st || Date.now() - (b.checked || 0) > 15000) { b.checked = Date.now(); raidCall(b.id, b.max); }
+    if (st && st.hp === 0) { claimRaid(b, st); continue; }
+    alive.push(b);
+  }
+  return alive;
+}
+function claimRaid(b, st) {
+  if (raidClaimed[b.id]) return;
+  const me = playerName(); const mine = (st.players || []).find(p => p[0] === me.replace(/["'\\.\[\]$]/g, '').trim().slice(0, 16));
+  if (!mine) return;
+  raidClaimed[b.id] = 1; try { localStorage.setItem('raidClaimed', JSON.stringify(raidClaimed)); } catch (e) {}
+  const got = [];
+  addMaterial(b.mat, b.qty, b.mut); got.push(`${b.qty}× ${CMUT[b.mut].label} ${b.mat.name}`);
+  for (let i = 0; i < 5; i++) { const x = rollMaterial(2 + b.t * 0.2); const q = rollQuantity(x) + 2; const mu = rollMatMutation(true); addMaterial(x, q, mu); got.push(`${q}× ${mu ? CMUT[mu].label + ' ' : ''}${x.name}`); }
+  const coins = 25000 + Math.round(mine[1] / 4);
+  save.coins = (save.coins || 0) + coins; persist(); updateCount();
+  toast(`👑 The raid boss ${b.name} is dead! Your loot: ${got.join(', ')} and ${fmt(coins)} coins.`, 7000);
+  return got;
+}
+
 function scanBosses() {
   const px = player.lon * M_PER_DEG_LON, py = player.lat * M_PER_DEG_LAT;
   const win = Math.floor(Date.now() / 1000 / BOSS_WIN);
@@ -595,10 +676,10 @@ function scanBosses() {
     const id = 'Btest_' + win + '_' + sbBossN;
     if (!dug[id]) list.push(bosses.find(b => b.id === id) || makeBoss(id, offsetLL(player, 25, 0), 12345 + win, 0.5));
   }
-  bosses = list;
+  bosses = list.concat(scanRaids());
   for (const b of bosses) if (!announced[b.id] && started) {
     announced[b.id] = true;
-    toast(`☠ World boss nearby: ${b.name} · ${Math.round(distM(player, b.pos))} m`, 4000);
+    toast(b.raid ? `👑 RAID BOSS nearby: ${b.name} · ${Math.round(distM(player, b.pos))} m · fight it together!` : `☠ World boss nearby: ${b.name} · ${Math.round(distM(player, b.pos))} m`, 4000);
     beep(110, 0.5, 0.22, 'sawtooth'); setTimeout(() => beep(82, 0.7, 0.22, 'sawtooth'), 300);
   }
 }
@@ -1346,7 +1427,7 @@ async function startFight(boss = null) {
     ringTime: Math.max(0.6, 1.4 - 0.1 * t),
     gap: Math.max(0.9, 2.5 - 0.2 * t) * (B ? 0.62 : 1) / MONSTERS[monsterType(m)].speed,
     windup: Math.max(0.42, 1.0 - 0.07 * t) * (B ? 0.85 : 1) / Math.sqrt(MONSTERS[monsterType(m)].speed),
-    comboMax: (t >= 6 ? 3 : t >= 3 ? 2 : 1) + (B ? 2 : 0), comboChance: B ? 0.75 : Math.min(0.8, 0.2 + 0.07 * t), combo: 0,
+    comboMax: (t >= 6 ? 3 : t >= 3 ? 2 : 1) + (B ? 2 : 0) + (boss && boss.raid ? 2 : 0), comboChance: B ? 0.75 : Math.min(0.8, 0.2 + 0.07 * t), combo: 0,
     hit: sw ? sw.dmg : SHOVEL_DMG,
     tries: 3, ring: 0, ringCool: 0,
     phase: 'entering', phaseT: 0, nextAtk: 0, side: 1, dodged: false,
@@ -1368,13 +1449,20 @@ async function startFight(boss = null) {
   f.def = 1 - (1 - (ar ? ar.def : 0)) * (1 - f.pas.def);
   f.pMax = f.pHp = 100 + (ar ? ar.hp : 0);
   f.mHp = f.mMax;
+  if (boss && boss.raid) {        // a raid boss: huge, very fast, and its life is shared
+    f.mMax = boss.max; f.dmg = Math.round(f.dmg * 1.6); f.gap *= 0.55; f.windup *= 0.85;
+    const st = raidState[boss.id]; f.mHp = st && st.hp != null ? st.hp : boss.max;
+    f.raid = { id: boss.id, pending: 0, sync: 0, players: st ? st.players || [] : [] };
+  }
   state = 'fight';
   $('mName').textContent = (B ? '☠ ' : '') + f.name;
-  $('mTier').textContent = B ? 'WORLD BOSS · ' + MAT_TIERS[t].label : MAT_TIERS[t].label;
+  $('mTier').textContent = boss && boss.raid ? '👑 RAID · ' + MAT_TIERS[t].label : B ? 'WORLD BOSS · ' + MAT_TIERS[t].label : MAT_TIERS[t].label;
   $('mTier').style.background = MAT_TIERS[t].color;
   $('fEnd').style.display = 'none';
   $('dodge').style.display = 'none';
   $('fight').classList.toggle('bossFight', B);
+  $('fight').classList.toggle('raidFight', !!(boss && boss.raid));
+  $('raidList').innerHTML = '';
   buildAbilityButtons();
   updateFightUI();
   beep(140, 0.5, 0.25, 'sawtooth'); setTimeout(() => beep(110, 0.6, 0.25, 'sawtooth'), 250);
@@ -1424,6 +1512,7 @@ function updateAbilityButtons() {
 const vulnMult = f => 1 + (f.st.vuln && f.st.vuln.t > 0 ? f.st.vuln.p : 0);
 function damageMonster(n, fam) {
   const f = fight; if (!f || f.phase === 'dead') return;
+  if (f.raid) f.raid.pending += Math.round(n);
   f.mHp = Math.max(0, f.mHp - Math.round(n));
   updateFightUI();
   if (f.mHp <= 0) monsterDown(fam);
@@ -1467,6 +1556,7 @@ function updateFight(dt, now) {
   const f = fight;
   const sdt = dt * (arena ? arena.slow : 1);
   f.phaseT += sdt;
+  if (f.raid) raidSync(f, dt);
   if (f.phase === 'entering' || f.phase === 'down' || f.phase === 'dead') return;
   if (f.phase === 'emerge') { if (f.phaseT > 1.9) { f.phase = 'fight'; f.phaseT = 0; f.nextAtk = 1.4; } drawRing(); return; }
 
@@ -1591,6 +1681,23 @@ function drawRing() {
   c.style.opacity = fight.phase === 'fight' && fight.ringCool <= 0 ? 1 : 0.25;
   c.style.fill = r > 0.9 && r <= 1.06 ? 'rgba(143,224,122,.55)' : r > 0.78 && r <= 1.06 ? 'rgba(233,196,106,.5)' : 'rgba(255,255,255,.18)';
 }
+function raidSync(f, dt) {
+  const R = f.raid, now = performance.now();       // real time, not slowed by slow-motion
+  if (now < (R.next || 0) || R.busy) return;
+  R.next = now + 1500; R.busy = true;
+  const send = Math.min(250000, R.pending); R.pending -= send;
+  raidCall(R.id, f.mMax, send).then(st => {
+    R.busy = false;
+    if (!st || fight !== f) { R.pending += send; return; }
+    R.players = st.players || [];
+    const before = f.mHp;
+    f.mHp = Math.max(0, Math.min(f.mHp, st.hp - R.pending));
+    if (before - f.mHp > 0 && f.phase !== 'dead') arena.monsterNum('-' + fmt(before - f.mHp) + ' (friends)', '#7ee35a');
+    $('raidList').innerHTML = R.players.slice(0, 5).map(([n, d]) => `<span>${n === playerName() ? '⭐ ' : ''}${n} <b>${fmt(d)}</b></span>`).join('');
+    updateFightUI();
+    if (st.hp === 0 && f.phase !== 'dead') monsterDown();
+  });
+}
 function updateFightUI() {
   if (!fight) return;
   $('mHp').style.width = (fight.mHp / fight.mMax * 100) + '%';
@@ -1623,7 +1730,7 @@ function playerDown() {
   fight.tries--;
   fight.phase = 'down';
   $('dodge').style.display = 'none';
-  const what = fight.boss ? 'the boss gets away' : `the ${fight.name} escapes with the material`;
+  const what = fight.raid ? 'you have to leave the raid (you can come back and keep fighting)' : fight.boss ? 'the boss gets away' : `the ${fight.name} escapes with the material`;
   if (fight.tries > 0) {
     $('fEndTitle').textContent = 'You got knocked down';
     $('fEndText').textContent = `${fight.tries} ${fight.tries === 1 ? 'try' : 'tries'} left before ${what}.`;
@@ -1690,9 +1797,14 @@ function popCard(color, shine) {
 function showMaterialCard() {
   state = 'found';
   const f = fight, m = f.mat, mut = f.mut ? CMUT[f.mut] : null;
-  addMaterial(m, f.qty, f.mut);
+  if (!f.raid) addMaterial(m, f.qty, f.mut);   // raid loot is given by claimRaid
   let bonus = '';
-  if (f.boss) {
+  if (f.raid) {
+    bosses = bosses.filter(b => b.id !== f.boss.id);
+    const st = raidState[f.boss.id] || { players: f.raid.players, hp: 0 };
+    const got = claimRaid(f.boss, { ...st, hp: 0 }) || [];
+    bonus = got.length ? ' · Raid loot: ' + got.slice(1).join(', ') : '';
+  } else if (f.boss) {
     markDug(f.boss.id); bosses = bosses.filter(b => b.id !== f.boss.id);
     // boss loot: a few extra rare materials
     const extra = [];
@@ -1805,7 +1917,7 @@ function makeMarker() {
 }
 function makeBossMarker(b) {
   const g = new THREE.Group();
-  const col = new THREE.Color(0xff2a2a);
+  const col = new THREE.Color(b.raid ? 0xffc83a : 0xff2a2a);
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.15, 64), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
   ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04;
   const ring2 = new THREE.Mesh(new THREE.RingGeometry(1.4, 1.5, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(MAT_TIERS[b.t].color), transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }));
@@ -1813,10 +1925,10 @@ function makeBossMarker(b) {
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.6, 9, 20, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
   beam.position.y = 4.5;
   const c = document.createElement('canvas'); c.width = c.height = 128;
-  const x = c.getContext('2d'); x.font = '96px serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('☠️', 64, 70);
+  const x = c.getContext('2d'); x.font = '96px serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(b.raid ? '👑' : '☠️', 64, 70);
   const skull = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthWrite: false, transparent: true }));
   skull.scale.setScalar(1.6); skull.position.y = 2.6;
-  const halo = glowSprite('rgba(255,40,40,0.9)', 3.2); halo.position.y = 2.6;
+  const halo = glowSprite(b.raid ? 'rgba(255,63,208,0.9)' : 'rgba(255,40,40,0.9)', b.raid ? 4.5 : 3.2); halo.position.y = 2.6;
   g.add(ring, ring2, beam, halo, skull);
   g.userData = { ring, ring2, skull, beam };
   return g;
@@ -1842,7 +1954,7 @@ function updateMarkers(now, S) {
     let m = markers.get(b.id);
     if (!m) { m = makeBossMarker(b); markers.set(b.id, m); scene.add(m); }
     m.position.copy(llToLocal(b.pos));
-    m.scale.setScalar(S * 1.6);
+    m.scale.setScalar(S * (b.raid ? 2.4 : 1.6));
     const k = (Math.sin(now / 300) + 1) / 2;
     m.userData.ring.scale.setScalar(1 + k * 0.2);
     m.userData.ring2.rotation.z = now / 1500;
@@ -1993,7 +2105,8 @@ $('swSound').addEventListener('click', () => { soundOn = !soundOn; $('swSound').
 $('menuBtn').addEventListener('click', openMenu);
 $('closeMenu').addEventListener('click', closeMenu);
 $('menu').addEventListener('click', e => { if (e.target.id === 'menu') closeMenu(); });
-function openMenu() { $('menu').style.display = 'block'; }
+function openMenu() { $('menu').style.display = 'block'; $('pName').value = playerName(); $('raidSrv').textContent = RAID_URL ? 'connected' : 'not connected yet'; }
+$('pName').addEventListener('change', () => { const v = $('pName').value.replace(/["'\\.\[\]$]/g, '').trim().slice(0, 16); if (v) { try { localStorage.setItem('playerName', v); } catch (e) {} toast('Name saved: ' + v); } });
 // one-time message screen (Dec 11 2026), once per phone
 if (!SANDBOX) {
   let seenHello = false; try { seenHello = localStorage.getItem('hello1') === '1'; } catch (e) {}
@@ -2012,6 +2125,7 @@ if (SANDBOX) {
   const WK = [null, ...Object.keys(WEATHERS)];
   let wi = 0;
   $('sbWx').addEventListener('click', () => { wi = (wi + 1) % WK.length; forceWeather(WK[wi]); $('sbWx').textContent = `🌦 Weather: ${WK[wi] ? WEATHERS[WK[wi]].icon + ' ' + WEATHERS[WK[wi]].label : 'real'}`; showWeather(); });
+  $('sbRaid').addEventListener('click', () => { if (!RAID_URL) { toast('The raid server is not connected yet.'); return; } sbRaid = true; scanBosses(); closeMenu(); });
   $('sbBoss').addEventListener('click', () => { FORCE_BOSS = true; sbBossN++; scanBosses(); closeMenu(); });
   $('sbSpeed').addEventListener('click', () => { sbSpeed = sbSpeed === 1 ? 3 : sbSpeed === 3 ? 8 : 1; label(); });
   $('sbFill').addEventListener('click', () => { fillSandbox(); toast('Everything refilled: materials, mutations, detectors, swords, armor and finds.'); });
