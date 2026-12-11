@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=40';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=40';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=40';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=40';
-import { Retargeter, clean as boneKey } from './retarget.js?v=40';
-import { Arena } from './arena.js?v=40';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=40';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=40';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=41';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=41';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=41';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=41';
+import { Retargeter, clean as boneKey } from './retarget.js?v=41';
+import { Arena } from './arena.js?v=41';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=41';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=41';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -48,6 +48,14 @@ function persist() { try { localStorage.setItem('relicSave', JSON.stringify(save
 // One-time reset (Dec 2026): everyone goes back to the starter detector.
 // Materials and finds are kept. Runs once per phone.
 if (save.detReset !== 1) { save.detectors = []; save.equipped = 'starter'; save.detReset = 1; persist(); }
+// Full wipe (Dec 11 2026, asked by Gal): every player starts from zero, once per phone.
+// Settings and your own uploaded character are kept. The test game is not touched.
+if (!SANDBOX && save.wipe1 !== 1) {
+  save = { mats: {}, seen: {}, detectors: [], equipped: 'starter', mmats: {}, seenMut: {}, swords: [], armors: [], eqSword: null, eqArmor: null, forgeXp: 0, seenGear: {}, detReset: 1, wipe1: 1 };
+  persist();
+  collection = []; saveCollection();
+  try { localStorage.removeItem('dug'); localStorage.removeItem('moved'); } catch (e) {}
+}
 function addMaterial(m, qty, mut) {
   if (mut) { const k = m.idx + ':' + mut; save.mmats[k] = (save.mmats[k] || 0) + qty; save.seenMut[mut] = 1; }
   else save.mats[m.idx] = (save.mats[m.idx] || 0) + qty;
