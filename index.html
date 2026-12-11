@@ -213,6 +213,11 @@ body.sandbox #toSandbox{display:none}
 .sbBtns .btn.on{background:#7ee35a;color:#12200c}
 #sbTag{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 4px);z-index:30;font-size:10px;font-weight:800;letter-spacing:.12em;color:#7ee35a;background:rgba(0,0,0,.5);padding:2px 8px;border-radius:6px;display:none;pointer-events:none}
 body.sandbox #sbTag{display:block}
+#hello{position:fixed;inset:0;z-index:95;display:none;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 45%,#2a2418,#0b0a08)}
+#hello .hBox{display:flex;flex-direction:column;align-items:center;gap:28px;padding:24px;text-align:center}
+#hello .hTxt{font-size:46px;font-weight:900;color:#f4f1ea;line-height:1.15;text-shadow:0 0 24px rgba(233,196,106,.6);animation:hPop .6s cubic-bezier(.2,1.6,.4,1)}
+#helloGo{padding:16px 54px;border-radius:18px;font-size:22px;font-weight:900;color:#1d1a12;background:#e9c46a;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+@keyframes hPop{from{transform:scale(.4);opacity:0}to{transform:none;opacity:1}}
 /* World boss pill */
 #bossPill{position:fixed;left:12px;top:calc(env(safe-area-inset-top) + 64px);z-index:10;display:none;align-items:center;gap:8px;padding:8px 12px;font-size:13px;font-weight:800;color:#ffd0d0;border-color:rgba(255,60,60,.5)!important;box-shadow:0 0 20px -6px #ff3030;max-width:calc(100% - 90px)}
 #bossArrow{display:inline-block;font-size:16px;color:#ff5050;transition:transform .25s linear}
@@ -270,6 +275,7 @@ body.storm #stormGlow{display:block}
   </button>
 </div>
 
+<div id="hello" dir="rtl"><div class="hBox"><div class="hTxt">שלום פייט הגיי</div><button id="helloGo">המשך</button></div></div>
 <div id="sbTag">TEST GAME</div>
 <div id="evBadge" class="glass">⚡ <span id="evTxt"></span></div>
 <button id="backMe" class="glass">◎ Back to me</button>
@@ -411,7 +417,7 @@ body.storm #stormGlow{display:block}
 <script>
 // Always pick up the newest version: check for an updated service worker
 // on every launch and reload once when it takes over.
-window.APP_VERSION = '41';
+window.APP_VERSION = '42';
 document.getElementById('ver').textContent = window.APP_VERSION;
 if ('serviceWorker' in navigator) {
   let reloaded = false;
@@ -419,6 +425,6 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 }
 </script>
-<script type="module" src="js/game.js?v=41"></script>
+<script type="module" src="js/game.js?v=42"></script>
 </body>
 </html>

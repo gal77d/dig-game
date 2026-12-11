@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=41';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=41';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=41';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=41';
-import { Retargeter, clean as boneKey } from './retarget.js?v=41';
-import { Arena } from './arena.js?v=41';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=41';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=41';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=42';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=42';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=42';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=42';
+import { Retargeter, clean as boneKey } from './retarget.js?v=42';
+import { Arena } from './arena.js?v=42';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=42';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=42';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -1971,6 +1971,14 @@ $('menuBtn').addEventListener('click', openMenu);
 $('closeMenu').addEventListener('click', closeMenu);
 $('menu').addEventListener('click', e => { if (e.target.id === 'menu') closeMenu(); });
 function openMenu() { $('menu').style.display = 'block'; }
+// one-time message screen (Dec 11 2026), once per phone
+if (!SANDBOX) {
+  let seenHello = false; try { seenHello = localStorage.getItem('hello1') === '1'; } catch (e) {}
+  if (!seenHello) {
+    $('hello').style.display = 'flex';
+    $('helloGo').addEventListener('click', () => { try { localStorage.setItem('hello1', '1'); } catch (e) {} $('hello').style.display = 'none'; });
+  }
+}
 if (SANDBOX) {
   const label = () => {
     $('sbStorm').textContent = `⚡ Storm: ${FORCE_STORM ? 'ON' : 'off'}`; $('sbStorm').classList.toggle('on', FORCE_STORM);
