@@ -244,7 +244,8 @@ body.sandbox #sbTag{display:block}
 .museumPin .mpIcon{font-size:34px;line-height:1;padding:6px 8px;border-radius:14px;background:linear-gradient(180deg,#f4ecd8,#c9b48a);border:2px solid #d4a94a}
 .museumPin .mpName{margin-top:3px;padding:2px 8px;border-radius:8px;background:rgba(20,16,10,.85);color:#e9c46a;font-size:11px;font-weight:800;white-space:nowrap}
 .museumPin.own .mpIcon{border-color:#7ee35a}
-.museumPin.near{opacity:1;animation:mpPulse 1.4s ease-in-out infinite}
+.museumPin.near{opacity:1}
+.museumPin.near .mpIcon{animation:mpPulse 1.4s ease-in-out infinite}
 @keyframes mpPulse{50%{transform:scale(1.12)}}
 #museum{position:fixed;inset:0;z-index:120;background:#000;touch-action:none}
 #museum canvas{position:absolute;inset:0;width:100%;height:100%}
@@ -486,7 +487,7 @@ body.storm #stormGlow{display:block}
 <script>
 // Always pick up the newest version: check for an updated service worker
 // on every launch and reload once when it takes over.
-window.APP_VERSION = '51';
+window.APP_VERSION = '52';
 document.getElementById('ver').textContent = window.APP_VERSION;
 if ('serviceWorker' in navigator) {
   let reloaded = false;
@@ -494,6 +495,6 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 }
 </script>
-<script type="module" src="js/game.js?v=51"></script>
+<script type="module" src="js/game.js?v=52"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
-import { SHOP, findSkin } from './skins.js?v=51';
-import { gearImage } from './gear.js?v=51';
-import { detectorImage } from './forge.js?v=51';
+import { SHOP, findSkin } from './skins.js?v=52';
+import { gearImage } from './gear.js?v=52';
+import { detectorImage } from './forge.js?v=52';
 
 // =====================================================================
 // Shop: spend the coins you get from finds on skins.

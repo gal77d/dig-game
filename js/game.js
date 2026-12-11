@@ -2,20 +2,20 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=51';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=51';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=51';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=51';
-import { Retargeter, clean as boneKey } from './retarget.js?v=51';
-import { Arena, monsterType, MONSTERS } from './arena.js?v=51';
-import { initShop, openShop } from './shop.js?v=51';
-import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=51';
-import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=51';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=51';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=51';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=52';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=52';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=52';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=52';
+import { Retargeter, clean as boneKey } from './retarget.js?v=52';
+import { Arena, monsterType, MONSTERS } from './arena.js?v=52';
+import { initShop, openShop } from './shop.js?v=52';
+import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=52';
+import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=52';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=52';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=52';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { BattleMusic } from './music.js?v=51';
-import { openMuseum } from './museum.js?v=51';
+import { BattleMusic } from './music.js?v=52';
+import { openMuseum } from './museum.js?v=52';
 
 // =====================================================================
 // Settings
