@@ -2,14 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=42';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=42';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=42';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=42';
-import { Retargeter, clean as boneKey } from './retarget.js?v=42';
-import { Arena } from './arena.js?v=42';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=42';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=42';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=44';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=44';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=44';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=44';
+import { Retargeter, clean as boneKey } from './retarget.js?v=44';
+import { Arena } from './arena.js?v=44';
+import { initShop, openShop } from './shop.js?v=44';
+import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=44';
+import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=44';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=44';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=44';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -56,6 +59,10 @@ if (!SANDBOX && save.wipe1 !== 1) {
   collection = []; saveCollection();
   try { localStorage.removeItem('dug'); localStorage.removeItem('moved'); } catch (e) {}
 }
+// coins and shop skins
+if (save.coins == null) save.coins = 0;
+if (!save.owned) save.owned = {};
+if (!save.skins) save.skins = { sword: null, outfit: null, aura: null, detector: null };
 function addMaterial(m, qty, mut) {
   if (mut) { const k = m.idx + ':' + mut; save.mmats[k] = (save.mmats[k] || 0) + qty; save.seenMut[mut] = 1; }
   else save.mats[m.idx] = (save.mats[m.idx] || 0) + qty;
@@ -96,13 +103,14 @@ function fillSandbox() {
     return { id: f.id, muts, cmut: i % 4 === 0 ? CMUTS[i % CMUTS.length].id : undefined, value: valueOf(f, muts), t: Date.now() };
   });
   saveCollection();
-  save.sbSeeded = 1; persist();
+  save.coins = 1000000; for (const k in SHOP) SHOP[k].forEach(sk => { save.owned[k + ':' + sk.id] = 1; });
+  save.sbSeeded = 2; persist();
 }
-if (SANDBOX && !save.sbSeeded) fillSandbox();
+if (SANDBOX && save.sbSeeded !== 2) fillSandbox();
 collection.forEach(c => { if (c.value == null && BY_ID[c.id]) c.value = valueOf(BY_ID[c.id], c.muts); if (!c.muts) c.muts = []; });
 const fmt = n => n.toLocaleString('en-US');
 function totalValue() { return collection.reduce((s, c) => s + (c.value || 0), 0); }
-function updateCount() { $('countInfo').innerHTML = `<span class="coin"></span>${fmt(totalValue())}`; }
+function updateCount() { $('countInfo').innerHTML = `<span class="coin"></span>${fmt(save.coins || 0)}`; }
 
 // =====================================================================
 // Geography
@@ -686,7 +694,7 @@ function buildAvatarRoot() {
   blobShadow.position.y = 0.01;
   avatarRoot.add(blobShadow);
 
-  detector = buildDetectorModel(currentDetector());
+  detector = buildDetectorModel(skinDet(currentDetector()));
   avatarRoot.add(detector);
   shovel = makeShovel();
   shovel.visible = false;
@@ -865,6 +873,7 @@ async function loadCharacter() {
   avatar = holder;
   avatarRoot.add(avatar);
   applyArmorLook(hero, currentArmor());
+  setTimeout(applySkins, 0);
   arena = new Arena({ heroGltf, animsGltf, makeShovel, dressHero, beep });
 }
 function play(name, fade = 0.3) {
@@ -946,6 +955,14 @@ function tick(now) {
   lastT = now;
 
   updatePlayer(dt);
+  if (mapAura) mapAura.update(dt, speed);
+  drawWeather(dt, started && state === 'search');
+  wxTimer -= dt;
+  if (wxTimer <= 0) {
+    wxTimer = 2;
+    if (!OFFLINE && located) updateWeather(player.lat, player.lon).then(ch => { if (ch) showWeather(); });
+    showWeather();
+  }
   updateCamera(dt);
 
   if (avatar) {
@@ -1134,7 +1151,7 @@ function startDig(item) {
   if (item.kind === 'battery') { currentFind = BATTERY; currentMuts = []; }
   else if (item.kind === 'material') {
     // what is buried is the same for every player: no personal luck or personal storm in the roll
-    seeded(sd, () => { currentMat = rollMaterial(0); currentQty = rollQuantity(currentMat); currentMatMut = rollMatMutation(sharedStorm()); });
+    seeded(sd, () => { currentMat = rollMaterial(0); currentQty = rollQuantity(currentMat); currentMatMut = rollMatMutation(sharedStorm(), weather()); });
     // your detector's luck gives you extra units of the same material
     currentQty = Math.max(currentQty, Math.round(currentQty * (1 + det.luck * 0.5)));
     // ...and a small personal chance to find it one level better (never more than one level)
@@ -1150,7 +1167,7 @@ function startDig(item) {
     currentFind = { rar: MAT_TO_RAR[currentMat.tier] };
     currentMuts = [];
   } else {
-    seeded(sd, () => { currentFind = pickFind(0); currentMuts = rollMutations(sharedStorm()); currentCmut = rollMatMutation(sharedStorm()); });
+    seeded(sd, () => { currentFind = pickFind(0); currentMuts = rollMutations(sharedStorm()); currentCmut = rollMatMutation(sharedStorm(), weather()); });
     const ri = TIERS.indexOf(currentFind.rar);
     if (ri < TIERS.length - 1 && Math.random() < luckUp(det)) {
       const list = FINDS.filter(f => f.rar === TIERS[ri + 1]);
@@ -1161,7 +1178,7 @@ function startDig(item) {
   currentValue = currentFind === BATTERY || currentMat ? 0 : valueOf(currentFind, currentMuts);
   const base = RARITY[currentFind.rar];
   const hard = 1 + currentMuts.length * 0.12;
-  mini.cfg = { zone: Math.min(0.6, base.zone / hard * (1 + det.zone)), speed: base.speed * hard, every: base.every / hard, fill: base.fill, drain: base.drain * hard };
+  mini.cfg = { zone: Math.min(0.6, base.zone / hard * (1 + det.zone + (weather().dig || 0))), speed: base.speed * hard, every: base.every / hard, fill: base.fill, drain: base.drain * hard };
   mini.zone = mini.zoneTarget = 0.5; mini.zoneVel = 0; mini.mark = mini.markTarget = 0.5; drag = null;
   mini.prog = 0.3; mini.t = 0; mini.nextMove = 0;
   $('miniZone').style.width = (mini.cfg.zone * 100) + '%';
@@ -1271,7 +1288,7 @@ function showFound() {
   state = 'found';
   const f = currentFind;
   const isNew = f !== BATTERY && !collection.some(c => c.id === f.id);
-  if (f !== BATTERY) { collection.push({ id: f.id, muts: currentMuts, cmut: currentCmut || undefined, value: currentValue, t: Date.now() }); saveCollection(); }
+  if (f !== BATTERY) { collection.push({ id: f.id, muts: currentMuts, cmut: currentCmut || undefined, value: currentValue, t: Date.now() }); saveCollection(); save.coins = (save.coins || 0) + currentValue; persist(); }
   if (currentCmut) save.seenMut[currentCmut] = 1, persist();
   updateCount();
   $('panel').style.display = 'none';
@@ -1287,7 +1304,7 @@ function showFound() {
     const ch = document.createElement('span'); ch.className = 'mchip'; ch.style.background = cm.color; ch.textContent = `${cm.icon} ${cm.label} · ${MUT_RARITY[cm.r].label}`; mu.append(ch);
     $('fDesc').innerHTML = `${f.desc}<br><b style="color:${cm.color}">${cm.icon} ${cm.label} mutation:</b> melt it in the Forge to get a ${cm.label} material for swords and armor.`;
   }
-  $('fValue').innerHTML = f === BATTERY ? 'Power-up' : `<span class="coin"></span>${fmt(currentValue)}`;
+  $('fValue').innerHTML = f === BATTERY ? 'Power-up' : `+<span class="coin"></span>${fmt(currentValue)} coins`;
   $('fImg').src = thumb(f.id, false, currentMuts);
   popCard(currentCmut && f !== BATTERY ? CMUT[currentCmut].color : (RARITY[f.rar] || RARITY.common).color, ['rare', 'epic', 'legendary', 'mythic'].includes(f.rar) || currentMuts.length > 0 || !!currentCmut);
 }
@@ -1363,15 +1380,21 @@ async function startFight(boss = null) {
   beep(140, 0.5, 0.25, 'sawtooth'); setTimeout(() => beep(110, 0.6, 0.25, 'sawtooth'), 250);
   vib([200, 80, 200]);
   toast(B ? `${f.name} awakens!` : `A ${f.name} drags you underground!`, 2200);
-  arena.setLoadout(sw ? swordForArena(sw) : null, ar ? ar.color : null, ar ? ARMORS[ar.style].look >= 2 : false);
+  arena.setLoadout(sw ? swordForArena(sw) : null, armorLook(ar), save.skins.outfit, save.skins.aura);
   await arena.enter(m, MAT_TIERS[t].color, B);
   $('fight').style.display = 'flex';
   f.phase = 'emerge'; f.phaseT = 0;
 }
 function swordForArena(sw) {
-  const s = buildSwordModel(sw);
-  s.userData.trail = new THREE.Color(sw.mutColor || sw.color).getHex();
+  const sk = findSkin('sword', save.skins.sword);
+  const s = buildSwordModel({ ...sw, skin: sk ? sk.id : null });
+  s.userData.trail = new THREE.Color(sk ? sk.trail : sw.mutColor || sw.color).getHex();
   return s;
+}
+const armorLook = ar => ar ? { color: ar.color, metal: ARMORS[ar.style].look >= 2 } : null;
+function skinDet(d) {
+  const sk = findSkin('detector', save.skins.detector);
+  return sk ? { ...d, id: d.id + '_' + sk.id, color: sk.color, color2: sk.color2, glow: sk.glow || d.glow } : d;
 }
 
 // ---------- ability buttons (one per mutation on your sword) ----------
@@ -1986,6 +2009,9 @@ if (SANDBOX) {
   };
   label();
   $('sbStorm').addEventListener('click', () => { FORCE_STORM = !FORCE_STORM; try { localStorage.removeItem('stormSeen'); } catch (e) {} label(); if (FORCE_STORM) closeMenu(); });
+  const WK = [null, ...Object.keys(WEATHERS)];
+  let wi = 0;
+  $('sbWx').addEventListener('click', () => { wi = (wi + 1) % WK.length; forceWeather(WK[wi]); $('sbWx').textContent = `🌦 Weather: ${WK[wi] ? WEATHERS[WK[wi]].icon + ' ' + WEATHERS[WK[wi]].label : 'real'}`; showWeather(); });
   $('sbBoss').addEventListener('click', () => { FORCE_BOSS = true; sbBossN++; scanBosses(); closeMenu(); });
   $('sbSpeed').addEventListener('click', () => { sbSpeed = sbSpeed === 1 ? 3 : sbSpeed === 3 ? 8 : 1; label(); });
   $('sbFill').addEventListener('click', () => { fillSandbox(); toast('Everything refilled: materials, mutations, detectors, swords, armor and finds.'); });
@@ -2004,7 +2030,7 @@ if (SANDBOX) {
 function closeMenu() { $('menu').style.display = 'none'; }
 
 // ---------- Collection: every item in the game, scrollable ----------
-$('countInfo').addEventListener('click', openCollection);
+$('countInfo').addEventListener('click', () => openShop());
 $('colBtn').addEventListener('click', openCollection);
 $('forgeBtn').addEventListener('click', openForge);
 $('bagBtn').addEventListener('click', openBag);
@@ -2017,6 +2043,8 @@ initForge({
   onEquip: d => equipDetector(d),
   onEquipGear: () => equipGear()
 });
+initShop({ save, persist, fmt, toast, beep, onSkins: () => applySkins() });
+$('shopBtn').addEventListener('click', () => openShop());
 $('openCol').addEventListener('click', () => { closeMenu(); openCollection(); });
 $('closeCol').addEventListener('click', () => { $('col').style.display = 'none'; });
 let colFilter = 'all';
@@ -2262,14 +2290,26 @@ $('charTurn').addEventListener('click', () => {
 });
 
 // ---------- your armor shows on the character ----------
-function applyArmorLook(root, ar) {
-  root.traverse(o => {
-    if (!o.isMesh || !o.material || o.material.name !== 'Wolf3D_Outfit_Top') return;
-    if (!o.userData.orig) o.userData.orig = { c: o.material.color.clone(), m: o.material.metalness, r: o.material.roughness };
-    const O = o.userData.orig, metal = ar && ARMORS[ar.style].look >= 2;
-    if (ar) { o.material.color.set(ar.color); o.material.metalness = metal ? 0.85 : 0.1; o.material.roughness = metal ? 0.32 : 0.7; }
-    else { o.material.color.copy(O.c); o.material.metalness = O.m; o.material.roughness = O.r; }
-  });
+function applyArmorLook(root, ar) { applyOutfit(root, save.skins.outfit, armorLook(ar)); }
+let mapAura = null;
+let wxTimer = 0, wxShown = '';
+function showWeather() {
+  const w = weather();
+  const txt = `${w.icon} ${w.label}${w.temp != null ? ` ${w.temp}°` : ''} · ${w.text}`;
+  if (txt === wxShown) return;
+  const first = !wxShown; wxShown = txt;
+  $('wxRow').textContent = txt;
+  if (!first && started) toast(`Weather changed: ${w.icon} ${w.label}. ${w.text}`, 3500);
+}
+initWeatherFx();
+function applySkins() {
+  if (avatar) applyArmorLook(avatar, currentArmor());
+  if (avatarRoot) {
+    if (mapAura) { avatarRoot.remove(mapAura.g); mapAura.dispose(); mapAura = null; }
+    if (save.skins.aura) { mapAura = new Aura(save.skins.aura, CHAR_HEIGHT); avatarRoot.add(mapAura.g); }
+    equipDetector(currentDetector(), true);
+  }
+  updateCount();
 }
 function equipGear() {
   if (avatar) applyArmorLook(avatar, currentArmor());
@@ -2278,14 +2318,14 @@ function equipGear() {
 }
 
 // לבדיקות
-function equipDetector(d) {
+function equipDetector(d, quiet) {
   if (!avatarRoot) return;
   const vis = detector.visible;
   avatarRoot.remove(detector);
-  detector = buildDetectorModel(d);
+  detector = buildDetectorModel(skinDet(d));
   detector.visible = vis;
   avatarRoot.add(detector);
-  toast(`Equipped: ${d.name}`);
+  if (!quiet) toast(`Equipped: ${d.name}`);
 }
 
 window.__game = { tapMarker,

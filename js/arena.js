@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { Retargeter, clean as boneKey } from './retarget.js?v=42';
-import { fbm, makeRockTextures, displace, glowSprite } from './proc.js?v=42';
-import { MOVES, DEATHS, seq } from './skills.js?v=42';
+import { Retargeter, clean as boneKey } from './retarget.js?v=44';
+import { fbm, makeRockTextures, displace, glowSprite } from './proc.js?v=44';
+import { MOVES, DEATHS, seq } from './skills.js?v=44';
+import { applyOutfit, Aura } from './skins.js?v=44';
 
 // =====================================================================
 // The Pit: the fight moves to an underground cave with its own camera,
@@ -256,7 +257,7 @@ export class Arena {
   }
 
   // ---------- weapon & armor ----------
-  setLoadout(sword, armorColor, armorMetal) {
+  setLoadout(sword, armor, outfit, auraId) {
     this.heroRoot.remove(this.shovel);
     this.shovel = sword || this.makeShovel();
     this.shovel.traverse(o => { if (o.isMesh) o.castShadow = true; });
@@ -264,13 +265,10 @@ export class Arena {
     this.isSword = !!sword; this.two = sword ? !!sword.userData.two : true;
     this.toolLen = sword ? sword.userData.len : 1.25;
     this.trailColor = sword && sword.userData.trail ? sword.userData.trail : 0xfff0c0;
-    this.hero.traverse(o => {
-      if (!o.isMesh || !o.material || o.material.name !== 'Wolf3D_Outfit_Top') return;
-      if (!o.userData.orig) o.userData.orig = { c: o.material.color.clone(), m: o.material.metalness, r: o.material.roughness };
-      const O = o.userData.orig;
-      if (armorColor) { o.material.color.set(armorColor); o.material.metalness = armorMetal ? 0.85 : 0.1; o.material.roughness = armorMetal ? 0.32 : 0.7; }
-      else { o.material.color.copy(O.c); o.material.metalness = O.m; o.material.roughness = O.r; }
-    });
+    this.swordSkin = sword ? sword.userData.skin : null; this.bladeMat = sword ? sword.userData.bladeMat : null;
+    applyOutfit(this.hero, outfit, armor);
+    if (this.aura) { this.heroRoot.remove(this.aura.g); this.aura.dispose(); this.aura = null; }
+    if (auraId) { this.aura = new Aura(auraId, 1.75); this.heroRoot.add(this.aura.g); }
   }
   banner(text, color) {
     const el = document.createElement('div');
@@ -421,7 +419,7 @@ export class Arena {
     for (let i = 0; i <= n; i++) { const p = from.clone().lerp(to, i / n); if (i && i < n) p.add(new THREE.Vector3((Math.random() - 0.5) * jag, (Math.random() - 0.5) * jag, (Math.random() - 0.5) * jag)); pts.push(p); }
     return pts;
   }
-  bolt(from, to, color) {
+  bolt(from, to, color, silent) {
     for (let k = 0; k < 2; k++) {
       const geo = new THREE.BufferGeometry().setFromPoints(this.boltPts(from, to, 0.5));
       this.addFx(new THREE.Line(geo, new THREE.LineBasicMaterial({ color: k ? 0xffffff : color, transparent: true, blending: THREE.AdditiveBlending })), 0.25, { kind: 'fade' });
@@ -429,7 +427,7 @@ export class Arena {
     const pts = this.boltPts(from, to, 0.3);
     pts.forEach((p, i) => { if (i % 2 === 0) this.sprite(color, 0.7, p, 0.25); });
     this.flash = Math.max(this.flash || 0, 0.5);
-    this.beep(1800, 0.06, 0.2, 'square'); this.beep(120, 0.4, 0.25, 'sawtooth');
+    if (!silent) { this.beep(1800, 0.06, 0.2, 'square'); this.beep(120, 0.4, 0.25, 'sawtooth'); }
   }
   boltSky(to, color) { this.bolt(to.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, 11, -1)), to, color); }
   slashArc(color, rotZ, size, big, frozen) {
@@ -952,6 +950,13 @@ export class Arena {
     else ik(this.bones, 'Left', this.heroPoint(-0.34, 1.0, 0.15), this.heroPoint(-0.7, 0.9, -0.3));
     // glowing trail behind the blade while swinging
     this.tip = RW.clone().add(dirW.clone().multiplyScalar(this.toolLen * 0.85));
+    if (this.aura) this.aura.update(dtReal || dt, Math.abs(lunge) > 0.2 ? 2 : 0);
+    if (this.swordSkin) {
+      const sk = this.swordSkin;
+      if (sk.rainbow && this.bladeMat) this.bladeMat.emissive.setHSL((this.time * 0.25) % 1, 1, 0.5);
+      if (sk.sparkle && Math.random() < 0.35) { const p = RW.clone().add(dirW.clone().multiplyScalar(0.2 + Math.random() * this.toolLen * 0.7)); this.sprite(sk.sparkle, 0.12, p, 0.4, { v: new THREE.Vector3(0, 0.3, 0) }); }
+      if (sk.zap && Math.random() < 0.06) this.bolt(RW.clone().add(dirW.clone().multiplyScalar(0.3)), this.tip.clone(), 0xfff27a, true);
+    }
     if ((a.type === 'attack' || a.type === 'skill') && this.isSword) {
       const tip = this.tip;
       const col = '#' + new THREE.Color(a.type === 'skill' ? (this.skillTrail != null ? this.skillTrail : a.color) : this.trailColor).getHexString();

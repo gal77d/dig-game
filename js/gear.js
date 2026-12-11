@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { findSkin, skinBladeMaterial } from './skins.js?v=44';
 
 // =====================================================================
 // Combat mutations: 50 of them. Dug materials can carry one.
@@ -108,9 +109,11 @@ export const CMUT = Object.fromEntries(CMUTS.map(m => [m.id, m]));
 
 // Roll a mutation for a dug material. During a Mutation Storm it is far more likely,
 // and the rare ones get much more common.
-export function rollMatMutation(storm) {
-  if (Math.random() >= (storm ? 0.85 : 0.3)) return null;
-  const w = CMUTS.map(m => storm ? Math.pow(MUT_RARITY[m.r].w, 0.55) : MUT_RARITY[m.r].w);
+// wx: the weather (more mutations, and some families more often); never rarer finds
+export function rollMatMutation(storm, wx) {
+  const chance = Math.min(0.95, (storm ? 0.85 : 0.3) * (wx ? wx.mut : 1));
+  if (Math.random() >= chance) return null;
+  const w = CMUTS.map(m => (storm ? Math.pow(MUT_RARITY[m.r].w, 0.55) : MUT_RARITY[m.r].w) * (wx && wx.fam[m.fam] || 1));
   let tot = w.reduce((a, b) => a + b, 0), x = Math.random() * tot;
   for (let i = 0; i < w.length; i++) { x -= w[i]; if (x <= 0) return CMUTS[i].id; }
   return CMUTS[0].id;
@@ -222,9 +225,11 @@ export function buildSwordModel(s) {
   const g = new THREE.Group();
   const len = st.len * (s.form >= 14 ? 1.08 : 1), w = st.w * (1 + s.form * 0.015);
   const bladeCol = mixCol('#c8ccd2', s.color, 0.55);
-  const blade = new THREE.MeshStandardMaterial({ color: bladeCol, metalness: 0.92, roughness: 0.22,
+  const sk = s.skin ? findSkin('sword', s.skin) : null;      // shop skin: only the look changes
+  const blade = sk ? skinBladeMaterial(sk) : new THREE.MeshStandardMaterial({ color: bladeCol, metalness: 0.92, roughness: 0.22,
     emissive: s.glow ? new THREE.Color(s.color).multiplyScalar(0.35) : 0x000000 });
-  const accent = new THREE.MeshStandardMaterial({ color: s.color2 || '#d9a21b', metalness: 0.8, roughness: 0.3 });
+  const accent = new THREE.MeshStandardMaterial({ color: sk ? sk.guard : s.color2 || '#d9a21b', metalness: 0.8, roughness: 0.3 });
+  g.userData.bladeMat = blade; g.userData.skin = sk;
   const leather = new THREE.MeshStandardMaterial({ color: 0x2a1a12, roughness: 0.85 });
 
   // blade outline
@@ -253,6 +258,15 @@ export function buildSwordModel(s) {
     const rc = new THREE.Color(s.mutColor || s.color);
     const rune = new THREE.Mesh(new THREE.BoxGeometry(w * 0.18, 0.0125, len * 0.7), new THREE.MeshBasicMaterial({ color: rc.clone().multiplyScalar(1.6) }));
     rune.position.set(st.curve * len * 0.2, 0, 0.12 + len * 0.38); g.add(rune);
+  }
+  // glowing edge from the skin
+  if (sk && sk.edge) {
+    const em = new THREE.MeshBasicMaterial({ color: sk.edge, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const edge = new THREE.Mesh(geo, em); edge.position.z = 0.12; edge.scale.set(1.25, 2.2, 1.01); g.add(edge);
+  }
+  if (sk && sk.voidCore) {
+    const core = new THREE.Mesh(new THREE.BoxGeometry(w * 0.25, 0.013, len * 0.8), new THREE.MeshBasicMaterial({ color: 0xb07bff }));
+    core.position.set(st.curve * len * 0.2, 0, 0.12 + len * 0.42); g.add(core);
   }
   // mutation glow around the blade
   if (s.mutColor) {

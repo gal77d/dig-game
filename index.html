@@ -218,6 +218,7 @@ body.sandbox #sbTag{display:block}
 #hello .hTxt{font-size:46px;font-weight:900;color:#f4f1ea;line-height:1.15;text-shadow:0 0 24px rgba(233,196,106,.6);animation:hPop .6s cubic-bezier(.2,1.6,.4,1)}
 #helloGo{padding:16px 54px;border-radius:18px;font-size:22px;font-weight:900;color:#1d1a12;background:#e9c46a;box-shadow:0 8px 24px rgba(0,0,0,.4)}
 @keyframes hPop{from{transform:scale(.4);opacity:0}to{transform:none;opacity:1}}
+#wxRow{font-size:12px;color:#cfd8e6;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* World boss pill */
 #bossPill{position:fixed;left:12px;top:calc(env(safe-area-inset-top) + 64px);z-index:10;display:none;align-items:center;gap:8px;padding:8px 12px;font-size:13px;font-weight:800;color:#ffd0d0;border-color:rgba(255,60,60,.5)!important;box-shadow:0 0 20px -6px #ff3030;max-width:calc(100% - 90px)}
 #bossArrow{display:inline-block;font-size:16px;color:#ff5050;transition:transform .25s linear}
@@ -299,6 +300,7 @@ body.storm #stormGlow{display:block}
     <div id="sigPct">0%</div>
   </div>
   <div id="boost"></div>
+  <div id="wxRow"></div>
   <div id="hint">Loading map...</div>
 </div>
 
@@ -324,6 +326,7 @@ body.storm #stormGlow{display:block}
         <button class="btn" id="sbFill">🎒 Refill everything</button>
         <button class="btn" id="sbHere">📍 Jump to my GPS</button>
         <button class="btn" id="sbReset">↺ Reset test game</button>
+        <button class="btn" id="sbWx" style="grid-column:1/-1">🌦 Weather: real</button>
       </div>
       <a class="btn" href="./" style="display:block;text-align:center;margin:8px 0 4px;background:rgba(255,255,255,.08);color:#f4f1ea;text-decoration:none">← Back to the real game</a>
     </div>
@@ -350,6 +353,7 @@ body.storm #stormGlow{display:block}
   <button class="glass" id="forgeBtn" aria-label="Forge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 9h13l5-3v4l-4 3H8"/><path d="M9 13v3H6v3h12v-3h-3v-3"/></svg>Forge</button>
   <button class="glass" id="bagBtn" aria-label="Materials"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l7 4v6l-7 8-7-8V7z"/><path d="M5 7l7 4 7-4M12 11v10"/></svg>Bag</button>
   <button class="glass" id="colBtn" aria-label="Collection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>Finds</button>
+  <button class="glass" id="shopBtn" aria-label="Shop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 8h16l-1.5 12h-13z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>Shop</button>
   <div class="glass" id="stormSide"><span>⚡</span><small id="ssLbl">EVENT</small><b id="ssTime"></b></div>
 </div>
 
@@ -417,7 +421,7 @@ body.storm #stormGlow{display:block}
 <script>
 // Always pick up the newest version: check for an updated service worker
 // on every launch and reload once when it takes over.
-window.APP_VERSION = '42';
+window.APP_VERSION = '44';
 document.getElementById('ver').textContent = window.APP_VERSION;
 if ('serviceWorker' in navigator) {
   let reloaded = false;
@@ -425,6 +429,6 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 }
 </script>
-<script type="module" src="js/game.js?v=42"></script>
+<script type="module" src="js/game.js?v=44"></script>
 </body>
 </html>
