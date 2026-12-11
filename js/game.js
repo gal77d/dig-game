@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=44';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=44';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=44';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=44';
-import { Retargeter, clean as boneKey } from './retarget.js?v=44';
-import { Arena } from './arena.js?v=44';
-import { initShop, openShop } from './shop.js?v=44';
-import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=44';
-import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=44';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=44';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=44';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=45';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=45';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=45';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=45';
+import { Retargeter, clean as boneKey } from './retarget.js?v=45';
+import { Arena, monsterType, MONSTERS } from './arena.js?v=45';
+import { initShop, openShop } from './shop.js?v=45';
+import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=45';
+import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=45';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=45';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=45';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -1340,12 +1340,12 @@ async function startFight(boss = null) {
   const sw = currentSword(), ar = currentArmor();
   const f = fight = {
     mat: m, t, boss, mut: boss ? boss.mut : currentMatMut, qty: boss ? boss.qty : currentQty,
-    name: B ? boss.name : `${m.name} ${MONSTER_KIND[m.kind] || 'Golem'}`,
-    mMax: Math.round(160 * Math.pow(1.55, t) * (B ? 6 : 1)), mHp: 0,
-    dmg: Math.round(18 * Math.pow(1.36, t) * (B ? 1.4 : 1)),
+    name: B ? boss.name : `${m.name} ${MONSTERS[monsterType(m)].name}`,
+    mMax: Math.round(160 * Math.pow(1.55, t) * (B ? 6 : 1) * MONSTERS[monsterType(m)].hp), mHp: 0,
+    dmg: Math.round(18 * Math.pow(1.36, t) * (B ? 1.4 : 1) * MONSTERS[monsterType(m)].dmg),
     ringTime: Math.max(0.6, 1.4 - 0.1 * t),
-    gap: Math.max(0.9, 2.5 - 0.2 * t) * (B ? 0.62 : 1),
-    windup: Math.max(0.42, 1.0 - 0.07 * t) * (B ? 0.85 : 1),
+    gap: Math.max(0.9, 2.5 - 0.2 * t) * (B ? 0.62 : 1) / MONSTERS[monsterType(m)].speed,
+    windup: Math.max(0.42, 1.0 - 0.07 * t) * (B ? 0.85 : 1) / Math.sqrt(MONSTERS[monsterType(m)].speed),
     comboMax: (t >= 6 ? 3 : t >= 3 ? 2 : 1) + (B ? 2 : 0), comboChance: B ? 0.75 : Math.min(0.8, 0.2 + 0.07 * t), combo: 0,
     hit: sw ? sw.dmg : SHOVEL_DMG,
     tries: 3, ring: 0, ringCool: 0,
@@ -2329,10 +2329,10 @@ function equipDetector(d, quiet) {
 }
 
 window.__game = { tapMarker,
-  testFight(mutId) {   // dev: fight a test boss with a sword carrying this mutation
+  testFight(mutId, matIdx = 300) {   // dev: fight a test boss with a sword carrying this mutation
     const sw = { id: 'sTest' + mutId, kind: 'sword', typeId: 11 * 20 + 10, style: 11, form: 10, grade: 8, name: 'Test Katana', muts: [mutId], color: '#c8d0da', color2: '#e6b422', mutColor: CMUT[mutId].color, glow: true, tier: 4, value: 1, dmg: 300 };
     save.swords = save.swords.filter(x => x.id !== sw.id); save.swords.push(sw); save.eqSword = sw.id;
-    startFight({ id: 'T' + Date.now(), pos: player, mat: MATERIALS[300], mut: null, qty: 1, t: 3, name: 'Test Golem' });
+    startFight({ id: 'T' + Date.now(), pos: player, mat: MATERIALS[matIdx], mut: null, qty: 1, t: 3, name: 'Test ' + MONSTERS[monsterType(MATERIALS[matIdx])].name });
   },
   get arena() { return arena; }, get bosses() { return bosses; }, googleLook: () => googleLook(map.getStyle()), get lookMode() { return lookMode; }, get center() { const c = map.getCenter(); return [c.lat, c.lng]; }, backToMe, lookAtBoss, startBossFight, useAbility, get stormOn() { return stormOn(); }, get revealed() { return revealed; },  get save() { return save; }, addMaterial, get fight() { return fight; }, get items() { return items; }, get map() { return map; }, get state() { return state; }, get player() { return player; }, set player(p) { player = p; }, startDig, get dug() { return [currentMat && currentMat.name, currentQty, currentMatMut, currentFind && currentFind.name, currentMuts.join(), currentCmut, currentLucky]; }, get bones() { return bones; } };
 

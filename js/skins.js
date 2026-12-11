@@ -81,6 +81,7 @@ export function skinBladeMaterial(sk) {
 }
 
 // ---------- outfits ----------
+const ORIG = new WeakMap();
 const PART = { Wolf3D_Outfit_Top: 'top', Wolf3D_Outfit_Bottom: 'bottom', Wolf3D_Outfit_Footwear: 'shoes' };
 export function applyOutfit(root, outfitId, armor) {
   const o = findSkin('outfit', outfitId);
@@ -90,8 +91,9 @@ export function applyOutfit(root, outfitId, armor) {
     let part = PART[m.material.name];
     if (!part) { const low = n.toLowerCase(); if (/look|outfit|cloth|shirt|top/.test(low)) part = 'top'; else if (/pant|bottom|trouser/.test(low)) part = 'bottom'; else if (/shoe|foot|boot/.test(low)) part = 'shoes'; }
     if (!part) return;
-    if (!m.userData.orig) m.userData.orig = { c: m.material.color.clone(), m: m.material.metalness, r: m.material.roughness, e: m.material.emissive ? m.material.emissive.clone() : null, map: m.material.map };
-    const O = m.userData.orig, mat = m.material;
+    // the original look is kept outside userData: cloning a character copies userData as plain JSON
+    if (!ORIG.has(m.material)) ORIG.set(m.material, { c: m.material.color.clone(), m: m.material.metalness, r: m.material.roughness, e: m.material.emissive ? m.material.emissive.clone() : null, map: m.material.map });
+    const O = ORIG.get(m.material), mat = m.material;
     mat.color.copy(O.c); mat.metalness = O.m; mat.roughness = O.r; if (O.e) mat.emissive.copy(O.e); mat.map = O.map;
     if (o) {
       mat.map = null;
