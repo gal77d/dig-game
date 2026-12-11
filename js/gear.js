@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { findSkin, skinBladeMaterial } from './skins.js?v=46';
+import { findSkin, skinBladeMaterial } from './skins.js?v=47';
 
 // =====================================================================
 // Combat mutations: 50 of them. Dug materials can carry one.

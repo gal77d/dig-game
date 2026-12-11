@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=46';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=46';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=46';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=46';
-import { Retargeter, clean as boneKey } from './retarget.js?v=46';
-import { Arena, monsterType, MONSTERS } from './arena.js?v=46';
-import { initShop, openShop } from './shop.js?v=46';
-import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=46';
-import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=46';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=46';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=46';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=47';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=47';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=47';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=47';
+import { Retargeter, clean as boneKey } from './retarget.js?v=47';
+import { Arena, monsterType, MONSTERS } from './arena.js?v=47';
+import { initShop, openShop } from './shop.js?v=47';
+import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=47';
+import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=47';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=47';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=47';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -586,7 +586,7 @@ function makeBoss(id, pos, seed, x) {
 // Its life is kept on our Cloudflare server, so every hit from every
 // player counts. When it dies, everyone who hit it gets the loot.
 // =====================================================================
-const RAID_URL_DEFAULT = '';               // set when the server is up
+const RAID_URL_DEFAULT = 'https://relic-raid.gal-shenkar.workers.dev/';   // Gal's Cloudflare raid server
 let RAID_URL = RAID_URL_DEFAULT;
 try { if (PARAMS.get('raid')) localStorage.setItem('raidUrl', PARAMS.get('raid')); RAID_URL = localStorage.getItem('raidUrl') || RAID_URL_DEFAULT; } catch (e) {}
 const RAID_CELL = 1500, RAID_WIN = 4 * 3600, RAID_CHANCE = 0.25, RAID_SEE = 2500;
