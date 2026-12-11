@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { Retargeter, clean as boneKey } from './retarget.js?v=49';
-import { fbm, makeRockTextures, displace, glowSprite } from './proc.js?v=49';
-import { MOVES, DEATHS, seq } from './skills.js?v=49';
-import { applyOutfit, Aura } from './skins.js?v=49';
+import { Retargeter, clean as boneKey } from './retarget.js?v=50';
+import { fbm, makeRockTextures, displace, glowSprite } from './proc.js?v=50';
+import { MOVES, DEATHS, seq } from './skills.js?v=50';
+import { applyOutfit, Aura } from './skins.js?v=50';
+import { buildMonsterModel } from './monsters.js?v=50';
 
 // =====================================================================
 // The Pit: the fight moves to an underground cave with its own camera,
@@ -190,100 +191,18 @@ export class Arena {
   // ---------- monster ----------
   buildMonster(m, tierColor, boss) {
     if (this.monster) this.scene.remove(this.monster);
-    const g = new THREE.Group();
-    const col = new THREE.Color(m.color);
-    const dark = col.clone().multiplyScalar(0.35);
-    const isGem = m.kind === 'gem' || m.kind === 'crystal';
     const type = monsterType(m);
     this.mType = type;
-    const vein = type === 'magma' ? '#ff6a1a' : tierColor;
-    const tex = type === 'treant'
-      ? makeRockTextures(256, '#5a3d24', '#24160c', { scale: 6, seed: m.idx % 97, cracks: 0.12, veins: '#7ee35a' })
-      : type === 'wraith' ? makeRockTextures(256, '#1a1424', '#05030a', { scale: 3, seed: m.idx % 97, cracks: 0.02, veins: tierColor })
-      : makeRockTextures(256, '#' + col.getHexString(), '#' + dark.getHexString(), { scale: 4, seed: m.idx % 97, cracks: type === 'magma' ? 0.16 : 0.07, veins: vein });
-    const rock = new THREE.MeshStandardMaterial({
-      ...tex, roughness: isGem ? 0.35 : 0.8, metalness: m.kind === 'metal' || m.kind === 'cosmic' ? 0.65 : 0.05,
-      emissive: new THREE.Color(tierColor), emissiveIntensity: 1.2 + m.tier * 0.35, normalScale: new THREE.Vector2(1.6, 1.6)
-    });
-    if (!tex.emissiveMap) rock.emissive.set(0x000000);
-    if (type === 'magma') { rock.emissive.set(0xff6a1a); rock.emissiveIntensity = 2.6 + m.tier * 0.3; }
-    if (type === 'treant') { rock.emissive.set(0x7ee35a); rock.emissiveIntensity = 1.2; rock.metalness = 0; rock.roughness = 0.95; }
-    if (type === 'wraith') { rock.transparent = true; rock.opacity = 0.92; rock.emissive.copy(new THREE.Color(tierColor)); rock.emissiveIntensity = 1.6; }
-    // Shardlings are made of see-through crystal
-    const shardMat = new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.05, metalness: 0, transmission: 0.6, thickness: 0.6, emissive: col, emissiveIntensity: 0.5 + m.tier * 0.1, flatShading: true });
-    const mat = type === 'shardling' ? shardMat : rock;
-    const part = (geo, amt, f, seed) => {
-      const g2 = type === 'shardling' ? new THREE.OctahedronGeometry(geo.parameters.radius || 0.3, 0) : displace(geo, type === 'wraith' ? amt * 0.4 : amt, f, seed);
-      const ms = new THREE.Mesh(g2, mat); ms.castShadow = true; ms.receiveShadow = true; return ms;
-    };
-    const torso = part(new THREE.IcosahedronGeometry(0.62, 4), 0.28, 1.6, 1); torso.scale.set(1.15, 1.05, 0.85); torso.position.y = 1.55;
-    const pelvis = part(new THREE.IcosahedronGeometry(0.42, 3), 0.2, 2, 2); pelvis.position.y = 0.98; pelvis.scale.set(1.1, 0.7, 0.85);
-    const head = part(new THREE.IcosahedronGeometry(0.3, 3), 0.15, 2.4, 3); head.position.set(0, 2.25, 0.18); head.scale.set(1, 0.85, 1);
-    const eyeC = new THREE.Color(tierColor);
-    const eyeM = new THREE.MeshBasicMaterial({ color: eyeC.clone().multiplyScalar(2) });
-    const e1 = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), eyeM); e1.position.set(-0.11, 2.27, 0.44);
-    const e2 = e1.clone(); e2.position.x = 0.11;
-    const eyeGlow = glowSprite(`rgba(${eyeC.r * 255 | 0},${eyeC.g * 255 | 0},${eyeC.b * 255 | 0},0.9)`, 0.7); eyeGlow.position.set(0, 2.27, 0.5);
-    const leg = side => { const L = new THREE.Group(); L.position.set(side * 0.33, 0.95, 0); const u = part(new THREE.IcosahedronGeometry(0.24, 3), 0.12, 2.5, 4 + side); u.scale.set(1, 1.7, 1); u.position.y = -0.35; const f = part(new THREE.IcosahedronGeometry(0.26, 3), 0.12, 2.5, 6 + side); f.scale.set(1.1, 0.6, 1.4); f.position.set(0, -0.85, 0.08); L.add(u, f); return L; };
-    const arm = side => {
-      const sh = new THREE.Group(); sh.position.set(side * 0.82, 1.85, 0);
-      const up = part(new THREE.IcosahedronGeometry(0.26, 3), 0.12, 2.5, 8 + side); up.scale.set(1, 1.6, 1); up.position.y = -0.35;
-      const el = new THREE.Group(); el.position.y = -0.72;
-      const lo = part(new THREE.IcosahedronGeometry(0.25, 3), 0.12, 2.5, 10 + side); lo.scale.set(1, 1.5, 1); lo.position.y = -0.3;
-      const fist = part(new THREE.IcosahedronGeometry(0.34, 3), 0.18, 2, 12 + side); fist.position.y = -0.72;
-      if (type === 'treant' || type === 'wraith') {      // claws / twigs instead of a fist
-        fist.scale.setScalar(0.55);
-        const cmat = type === 'wraith' ? new THREE.MeshStandardMaterial({ color: 0x0a0810, emissive: new THREE.Color(tierColor), emissiveIntensity: 1.2, metalness: 0.6, roughness: 0.3 }) : rock;
-        for (let k = -1; k <= 1; k++) { const c = new THREE.Mesh(new THREE.ConeGeometry(0.045, type === 'wraith' ? 0.55 : 0.45, 6), cmat); c.position.set(k * 0.09, -0.95, 0.05); c.rotation.set(Math.PI + 0.25, 0, k * 0.3); c.castShadow = true; el.add(c); }
-        if (type === 'treant') { up.scale.y *= 1.25; lo.scale.y *= 1.3; }
-      }
-      el.add(lo, fist); sh.add(up, el); sh.userData = { el, fist }; return sh;
-    };
-    const armL = arm(-1), armR = arm(1), legL = leg(-1), legR = leg(1);
-    g.add(torso, pelvis, head, e1, e2, eyeGlow, armL, armR, legL, legR);
-    if (type === 'wraith') {
-      // a floating ghost: torn cloak instead of legs, hood over the head
-      legL.visible = legR.visible = pelvis.visible = false;
-      const cloakM = new THREE.MeshStandardMaterial({ color: 0x0c0912, roughness: 0.9, transparent: true, opacity: 0.88, side: THREE.DoubleSide, emissive: new THREE.Color(tierColor), emissiveIntensity: 0.15 });
-      const cg = new THREE.ConeGeometry(0.95, 2.1, 24, 6, true); const pos = cg.attributes.position;
-      for (let i = 0; i < pos.count; i++) { if (pos.getY(i) < -0.6) pos.setY(i, pos.getY(i) - Math.random() * 0.35); }
-      cg.computeVertexNormals();
-      const cloak = new THREE.Mesh(cg, cloakM); cloak.position.y = 1.15; g.add(cloak);
-      const hood = new THREE.Mesh(new THREE.SphereGeometry(0.42, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.65), cloakM); hood.position.set(0, 2.3, 0.05); hood.rotation.x = -0.25; g.add(hood);
-      const mist = glowSprite(`rgba(${eyeC.r * 255 | 0},${eyeC.g * 255 | 0},${eyeC.b * 255 | 0},0.35)`, 3); mist.position.y = 0.4; g.add(mist);
-    }
-    if (type === 'treant') {
-      // antlers of branches and glowing moss
-      [-1, 1].forEach(sd => { for (let k = 0; k < 3; k++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.05, 0.6 - k * 0.12, 6), rock); b.position.set(sd * (0.18 + k * 0.1), 2.55 + k * 0.12, 0); b.rotation.z = -sd * (0.4 + k * 0.35); b.castShadow = true; g.add(b); } });
-      for (let k = 0; k < 6; k++) { const s2 = glowSprite('rgba(126,227,90,0.55)', 0.35); s2.position.set((Math.random() - 0.5) * 1.2, 1 + Math.random() * 1.3, 0.45); g.add(s2); }
-    }
-    if (type === 'shardling') {
-      for (let k = 0; k < 10; k++) { const sh2 = new THREE.Mesh(new THREE.OctahedronGeometry(0.08 + Math.random() * 0.12, 0), shardMat); sh2.position.set((Math.random() - 0.5) * 1.6, 1.2 + Math.random() * 1.3, (Math.random() - 0.5) * 0.8); sh2.userData.orbit = Math.random() * 6.28; g.add(sh2); }
-    }
-    // crystal growths
-    const cm = new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.05, transmission: isGem ? 0.7 : 0.3, thickness: 0.5, emissive: col, emissiveIntensity: 0.35 + m.tier * 0.1 });
-    const nC = (isGem ? 9 : 3) + m.tier * 2;
-    for (let i = 0; i < nC; i++) {
-      const c = new THREE.Mesh(new THREE.ConeGeometry(0.06 + Math.random() * 0.07, 0.35 + Math.random() * 0.55, 6), cm);
-      const a = (Math.random() - 0.5) * 2.4;
-      c.position.set(Math.sin(a) * 0.55, 1.6 + Math.random() * 0.6, -0.35 - Math.random() * 0.15);
-      c.rotation.set(-0.7 - Math.random() * 0.4, 0, -a * 0.6); c.castShadow = true;
-      g.add(c);
-    }
-    const core = new THREE.PointLight(eyeC, 3 + m.tier, 5, 1.5); core.position.set(0, 1.6, 0.8); g.add(core);
-    if (boss) {   // horns and a crown of crystals
-      const hm = new THREE.MeshStandardMaterial({ color: 0x1a1412, roughness: 0.4, metalness: 0.3, emissive: eyeC, emissiveIntensity: 0.4 });
-      [-1, 1].forEach(sd => { const h = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.55, 8), hm); h.position.set(sd * 0.2, 2.5, 0.1); h.rotation.z = -sd * 0.5; h.castShadow = true; g.add(h); });
-      for (let i = 0; i < 6; i++) { const c = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.7, 6), cm); const a = (i / 5 - 0.5) * 2.2; c.position.set(Math.sin(a) * 0.85, 2.1, -0.1); c.rotation.z = -a * 0.7; g.add(c); }
-      const aura = glowSprite(`rgba(${eyeC.r * 255 | 0},${eyeC.g * 255 | 0},${eyeC.b * 255 | 0},0.5)`, 5); aura.position.y = 1.6; g.add(aura);
-    }
+    const M = buildMonsterModel(m, tierColor, boss, type);
+    const g = M.g;
     const sc = (1.0 + m.tier * 0.13) * (boss ? 1.55 : 1);
     g.scale.setScalar(sc);
-    g.userData = { armL, armR, legL, legR, torso, head, rock, base: sc, eyeGlow, em0: rock.emissive.clone(), type, float: type === 'wraith' || type === 'shardling' };
+    g.userData = { armL: M.armL, armR: M.armR, legL: M.legL, legR: M.legR, torso: M.torso, head: M.head, rock: M.rock, base: sc, eyeGlow: M.eyeGlow, em0: M.rock.emissive.clone(), type, orbiters: M.orbiters, float: type === 'wraith' || type === 'shardling' };
     this.mScale = sc;
     g.position.set(0, -3.5, -3.2);
     this.monster = g; this.scene.add(g);
-    this.rim.color.copy(eyeC); this.rim.intensity = 30;
+    this.rim.color.copy(M.glowC); this.rim.intensity = 30;
+    const col = new THREE.Color(m.color);
     this.crystalMat.color.copy(col); this.crystalMat.emissive.copy(col);
   }
 
@@ -897,7 +816,8 @@ export class Arena {
     }
     if (m && this.dying == null && u.float && f && f.phase !== 'emerge') m.position.y = (u.type === 'wraith' ? 0.45 : 0.2) + Math.sin(t * 2) * 0.12;
     if (m && this.dying == null && u.type === 'magma' && Math.random() < 0.5) this.sprite(Math.random() < 0.5 ? 0xff6a1a : 0xffb347, 0.3, this.mCenter().add(new THREE.Vector3((Math.random() - 0.5) * 1.6 * u.base, (Math.random() - 0.4) * 2 * u.base, 0)), 0.7, { v: new THREE.Vector3(0, 1.8, 0) });
-    if (m && u.type === 'shardling') m.children.forEach(c => { if (c.userData.orbit != null) { c.userData.orbit += dt; c.rotation.y += dt * 2; c.position.y += Math.sin(c.userData.orbit * 2) * 0.004; } });
+    if (m && u.orbiters) u.orbiters.forEach(c => { if (c.parent !== m) return; const d = c.userData; d.orbit += dt * 0.6; c.rotation.y += dt * 1.5; c.rotation.x += dt * 0.7; c.position.set(Math.cos(d.orbit) * d.orbitR, d.orbitY + Math.sin(d.orbit * 2) * 0.12, Math.sin(d.orbit) * d.orbitR); });
+    if (m && u.head && f && f.phase !== 'emerge' && this.dying == null) u.head.rotation.y = Math.sin(t * 0.7) * 0.15;
     // hero shield bubble
     if (!this.bubble) {
       this.bubble = new THREE.Mesh(new THREE.SphereGeometry(1.15, 32, 16), new THREE.MeshBasicMaterial({ color: 0x8fd0ff, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false }));
