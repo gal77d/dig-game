@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=47';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=47';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=47';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=47';
-import { Retargeter, clean as boneKey } from './retarget.js?v=47';
-import { Arena, monsterType, MONSTERS } from './arena.js?v=47';
-import { initShop, openShop } from './shop.js?v=47';
-import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=47';
-import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=47';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=47';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=47';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=48';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=48';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=48';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=48';
+import { Retargeter, clean as boneKey } from './retarget.js?v=48';
+import { Arena, monsterType, MONSTERS } from './arena.js?v=48';
+import { initShop, openShop } from './shop.js?v=48';
+import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=48';
+import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=48';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=48';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=48';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 // =====================================================================
@@ -1450,7 +1450,9 @@ async function startFight(boss = null) {
   f.pMax = f.pHp = 100 + (ar ? ar.hp : 0);
   f.mHp = f.mMax;
   if (boss && boss.raid) {        // a raid boss: huge, very fast, and its life is shared
-    f.mMax = boss.max; f.dmg = Math.round(f.dmg * 1.6); f.gap *= 0.55; f.windup *= 0.85;
+    f.mMax = boss.max; f.dmg = Math.round(f.dmg * 1.6);
+    f.windup = Math.max(0.7, f.windup);              // each attack is shown in slow motion
+    f.pat = { mode: 'open', t: 4, left: 0, hurt: 0 };  // attack combo -> tired (your turn) -> combo ...
     const st = raidState[boss.id]; f.mHp = st && st.hp != null ? st.hp : boss.max;
     f.raid = { id: boss.id, pending: 0, sync: 0, players: st ? st.players || [] : [] };
   }
@@ -1463,6 +1465,7 @@ async function startFight(boss = null) {
   $('fight').classList.toggle('bossFight', B);
   $('fight').classList.toggle('raidFight', !!(boss && boss.raid));
   $('raidList').innerHTML = '';
+  $('fight').classList.remove('raidOpen');
   buildAbilityButtons();
   updateFightUI();
   beep(140, 0.5, 0.25, 'sawtooth'); setTimeout(() => beep(110, 0.6, 0.25, 'sawtooth'), 250);
@@ -1581,16 +1584,29 @@ function updateFight(dt, now) {
   if (f.phase === 'fight') {
     if (f.ringCool > 0) f.ringCool -= sdt;
     else { f.ring += sdt / f.ringTime; if (f.ring > 1.12) { f.ring = 0; f.ringCool = 0.15; } }
-    if (!held) f.nextAtk -= sdt * slowK * enrage;
-    if (f.nextAtk <= 0) {
-      if (f.combo <= 0 && Math.random() < f.comboChance) f.combo = 1 + Math.floor(Math.random() * f.comboMax);
-      f.phase = 'windup'; f.phaseT = 0; f.side = Math.random() < 0.5 ? -1 : 1; f.dodged = false;
-      f.wind = f.windup / slowK / (enrage > 1 ? 1.15 : 1) * (f.inCombo ? 0.8 : 1);
-      $('dodge').style.display = 'flex';
-      $('dArrow').textContent = f.side > 0 ? '←' : '→';
-      $('dTxt').textContent = f.side > 0 ? 'TILT LEFT' : 'TILT RIGHT';
-      $('dodge').className = f.side > 0 ? 'left' : 'right';
-      beep(220, 0.15, 0.15, 'square');
+    if (f.pat) {
+      // raid boss: a combo of attacks in slow motion (dodge each one), then it gets tired and you hit it
+      const P = f.pat;
+      if (P.mode === 'open') {
+        if (!held) P.t -= dt;
+        if (P.t <= 0) {
+          P.mode = 'combo'; P.left = (enrage > 1 ? 4 : 3) + Math.floor(Math.random() * 3); P.hurt = 0;
+          f.nextAtk = 1.0; $('fight').classList.remove('raidOpen');
+          arena.banner(`⚠ ${P.left} ATTACKS – DODGE!`, '#ff4d4d'); beep(160, 0.4, 0.2, 'sawtooth'); vib([120, 60, 120]);
+        }
+      } else if (!held) f.nextAtk -= sdt;
+      if (P.mode === 'combo' && f.nextAtk <= 0 && P.left <= 0) raidTired(f, enrage);
+      else if (P.mode === 'combo' && f.nextAtk <= 0) {
+        P.left--; f.inCombo = false;
+        startWindup(f, slowK, enrage);
+        arena.slow = 0.5; arena.slowT = f.wind * 2 + 0.45;   // slow motion so you can see it coming
+      }
+    } else {
+      if (!held) f.nextAtk -= sdt * slowK * enrage;
+      if (f.nextAtk <= 0) {
+        if (f.combo <= 0 && Math.random() < f.comboChance) f.combo = 1 + Math.floor(Math.random() * f.comboMax);
+        startWindup(f, slowK, enrage);
+      }
     }
   } else if (f.phase === 'windup') {
     if (held) { cancelWindup(); drawRing(); return; }
@@ -1606,11 +1622,32 @@ function updateFight(dt, now) {
   } else if (f.phase === 'strike') {
     if (f.phaseT > 0.35) {
       f.phase = 'fight'; f.phaseT = 0;
-      if (f.combo > 0) { f.combo--; f.inCombo = true; f.nextAtk = 0.3; }
+      if (f.pat) {
+        const P = f.pat;
+        if (P.left > 0) f.nextAtk = 0.5;
+        else raidTired(f, enrage);
+      } else if (f.combo > 0) { f.combo--; f.inCombo = true; f.nextAtk = 0.3; }
       else { f.inCombo = false; f.nextAtk = f.gap * (0.7 + Math.random() * 0.6); }
     }
   }
   drawRing();
+}
+
+function raidTired(f, enrage) {
+  const P = f.pat, clean = !P.hurt;
+  P.mode = 'open'; P.t = (enrage > 1 ? 4.5 : 6) + (clean ? 2 : 0);
+  $('fight').classList.add('raidOpen');
+  arena.banner(clean ? '✨ PERFECT DODGE – it is tired, HIT IT!' : '😮‍💨 It is tired – HIT IT!', '#8fe07a');
+  beep(880, 0.12, 0.15, 'triangle');
+}
+function startWindup(f, slowK, enrage) {
+  f.phase = 'windup'; f.phaseT = 0; f.side = Math.random() < 0.5 ? -1 : 1; f.dodged = false;
+  f.wind = f.windup / slowK / (enrage > 1 ? 1.15 : 1) * (f.inCombo ? 0.8 : 1);
+  $('dodge').style.display = 'flex';
+  $('dArrow').textContent = f.side > 0 ? '←' : '→';
+  $('dTxt').textContent = f.side > 0 ? 'TILT LEFT' : 'TILT RIGHT';
+  $('dodge').className = f.side > 0 ? 'left' : 'right';
+  beep(220, 0.15, 0.15, 'square');
 }
 
 function resolveStrike(f) {
@@ -1626,6 +1663,7 @@ function resolveStrike(f) {
     beep(1200, 0.12, 0.18, 'triangle'); damageMonster(raw * 1.5); return;
   }
   const d = Math.max(1, Math.round(raw * (1 - f.def)));
+  if (f.pat) f.pat.hurt++;
   f.pHp = Math.max(0, f.pHp - d);
   arena.hurt(d); hurtFlash(); beep(90, 0.3, 0.3, 'sawtooth'); vib(250);
   // armor powers that fire when you are hit
@@ -1658,7 +1696,8 @@ function fightTap(e) {
   const r = fight.ring;
   if (r > 0.78 && r <= 1.06) {
     const perfect = r > 0.9;
-    const dmg = Math.round(fight.hit * (perfect ? 1.6 : 1) * vulnMult(fight));
+    const tired = fight.pat && fight.pat.mode === 'open' ? 1.5 : 1;   // a tired raid boss takes more damage
+    const dmg = Math.round(fight.hit * (perfect ? 1.6 : 1) * tired * vulnMult(fight));
     arena.attack(perfect, dmg);
     beep(perfect ? 1300 : 900, 0.07, 0.2, 'square');
     showRingText(perfect ? 'PERFECT!' : 'HIT');
@@ -2448,5 +2487,6 @@ window.__game = { tapMarker,
     save.swords = save.swords.filter(x => x.id !== sw.id); save.swords.push(sw); save.eqSword = sw.id;
     startFight({ id: 'T' + Date.now(), pos: player, mat: MATERIALS[matIdx], mut: null, qty: 1, t: 3, name: 'Test ' + MONSTERS[monsterType(MATERIALS[matIdx])].name });
   },
+  testRaid() { startFight({ id: 'TR' + Date.now(), pos: player, mat: MATERIALS[300], mut: 'glacial', qty: 8, t: 3, raid: true, max: 1000000, name: 'Test World Eater' }); },
   get arena() { return arena; }, get bosses() { return bosses; }, googleLook: () => googleLook(map.getStyle()), get lookMode() { return lookMode; }, get center() { const c = map.getCenter(); return [c.lat, c.lng]; }, backToMe, lookAtBoss, startBossFight, useAbility, get stormOn() { return stormOn(); }, get revealed() { return revealed; },  get save() { return save; }, addMaterial, get fight() { return fight; }, get items() { return items; }, get map() { return map; }, get state() { return state; }, get player() { return player; }, set player(p) { player = p; }, startDig, get dug() { return [currentMat && currentMat.name, currentQty, currentMatMut, currentFind && currentFind.name, currentMuts.join(), currentCmut, currentLucky]; }, get bones() { return bones; } };
 
