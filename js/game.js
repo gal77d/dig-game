@@ -2,18 +2,20 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=50';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=50';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=50';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=50';
-import { Retargeter, clean as boneKey } from './retarget.js?v=50';
-import { Arena, monsterType, MONSTERS } from './arena.js?v=50';
-import { initShop, openShop } from './shop.js?v=50';
-import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=50';
-import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=50';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=50';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=50';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=51';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=51';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=51';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=51';
+import { Retargeter, clean as boneKey } from './retarget.js?v=51';
+import { Arena, monsterType, MONSTERS } from './arena.js?v=51';
+import { initShop, openShop } from './shop.js?v=51';
+import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=51';
+import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=51';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=51';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=51';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { BattleMusic } from './music.js?v=51';
+import { openMuseum } from './museum.js?v=51';
 
 // =====================================================================
 // Settings
@@ -1474,6 +1476,7 @@ async function startFight(boss = null) {
   arena.setLoadout(sw ? swordForArena(sw) : null, armorLook(ar), save.skins.outfit, save.skins.aura);
   await arena.enter(m, MAT_TIERS[t].color, B);
   $('fight').style.display = 'flex';
+  music.start(boss && boss.raid ? 'raid' : B ? 'boss' : 'normal');
   f.phase = 'emerge'; f.phaseT = 0;
 }
 function swordForArena(sw) {
@@ -1555,11 +1558,13 @@ function useAbility(i) {
 
 function updateFight(dt, now) {
   if (arena && arena.active) arena.update(dt, fight);
+  if (music.on && state !== 'fight' && !(arena && arena.active)) music.stop();
   if (state !== 'fight' || !fight) return;
   const f = fight;
   const sdt = dt * (arena ? arena.slow : 1);
   f.phaseT += sdt;
   if (f.raid) raidSync(f, dt);
+  if (music.on && f.mMax) music.setAnger(Math.max(0, Math.min(1, (0.7 - f.mHp / f.mMax) / 0.55)));
   if (f.phase === 'entering' || f.phase === 'down' || f.phase === 'dead') return;
   if (f.phase === 'emerge') { if (f.phaseT > 1.9) { f.phase = 'fight'; f.phaseT = 0; f.nextAtk = 1.4; } drawRing(); return; }
 
@@ -1752,6 +1757,7 @@ function monsterDown(fam) {
   fight.phase = 'dead'; fight.phaseT = 0;
   $('dodge').style.display = 'none';
   const dieFor = arena.die(fam);
+  music.victory();
   [392, 523, 659, 784, 1046].forEach((f, i) => setTimeout(() => beep(f, 0.2, 0.16, 'triangle'), 300 + i * 110));
   // leave the cave when the death animation is over (or after 9 s at most)
   const t0 = performance.now();
@@ -1761,6 +1767,7 @@ function monsterDown(fam) {
     clearInterval(wait);
     await new Promise(r => setTimeout(r, 500));
     $('fight').style.display = 'none';
+    music.stop();
     await arena.exit();
     revealMaterial();
   }, 100);
@@ -1794,6 +1801,7 @@ async function endFightLost() {
   $('fight').style.display = 'none';
   const wasBoss = fight && fight.boss;
   fight = null;
+  music.stop();
   await arena.exit();
   if (!wasBoss && activeItem) { if (activeItem.id) markDug(activeItem.id); items = items.filter(it => it !== activeItem); }
   toast(wasBoss ? 'The boss is still out there...' : 'The material is gone...', 2200);
@@ -2101,6 +2109,8 @@ let audioCtx = null, nextBeep = 0;
 function initAudio() {
   try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) {}
 }
+let musicOn = true; try { musicOn = localStorage.getItem('musicOn') !== '0'; } catch (e) {}
+const music = new BattleMusic(() => { initAudio(); return audioCtx && soundOn && musicOn ? audioCtx : null; });
 function beep(freq, dur, vol, type) {
   if (!audioCtx || !soundOn) return;
   try {
@@ -2139,7 +2149,9 @@ function vib(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e)
 // =====================================================================
 function setFollow(v) { follow = v; $('swFollow').classList.toggle('on', v); }
 $('swFollow').addEventListener('click', () => setFollow(!follow));
-$('swSound').addEventListener('click', () => { soundOn = !soundOn; $('swSound').classList.toggle('on', soundOn); });
+$('swSound').addEventListener('click', () => { soundOn = !soundOn; $('swSound').classList.toggle('on', soundOn); if (!soundOn) music.stop(true); });
+$('swMusic').classList.toggle('on', musicOn);
+$('swMusic').addEventListener('click', () => { musicOn = !musicOn; $('swMusic').classList.toggle('on', musicOn); try { localStorage.setItem('musicOn', musicOn ? '1' : '0'); } catch (e) {} if (!musicOn) music.stop(true); else if (state === 'fight' && fight) music.start(fight.boss && fight.boss.raid ? 'raid' : fight.boss ? 'boss' : 'normal'); });
 
 $('menuBtn').addEventListener('click', openMenu);
 $('closeMenu').addEventListener('click', closeMenu);
@@ -2481,6 +2493,122 @@ function equipDetector(d, quiet) {
   if (!quiet) toast(`Equipped: ${d.name}`);
 }
 
+
+// =====================================================================
+// Museums: every player picks an address; everyone who walks near it
+// sees it on the map and can go in to see that player's rarest finds.
+// =====================================================================
+const MUSEUM_NEAR = 60;   // metres you have to be from a museum to go in
+function myIds() {
+  let pid = null, key = null;
+  try { pid = localStorage.getItem('pid'); key = localStorage.getItem('pkey'); } catch (e) {}
+  const rnd = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
+  if (!pid || !key) { pid = 'p' + rnd(); key = rnd(); try { localStorage.setItem('pid', pid); localStorage.setItem('pkey', key); } catch (e) {} }
+  return { pid, key };
+}
+function museumItems() {
+  const best = {};
+  for (const c of collection) { if (!BY_ID[c.id]) continue; const k = c.id + '|' + (c.muts || []).join(','); const v = c.value || valueOf(BY_ID[c.id], c.muts); if (!best[k] || best[k].v < v) best[k] = { id: c.id, muts: c.muts || [], v, t: c.t || 0 }; }
+  return Object.values(best).sort((a, b) => b.v - a.v).slice(0, 21);
+}
+let museumSent = ''; try { museumSent = localStorage.getItem('museumSent') || ''; } catch (e) {}
+let museumSyncT = 0;
+function syncMuseum() {
+  if (!save.museum || !RAID_URL) return;
+  const { pid, key } = myIds();
+  const body = { pid, key, name: playerName(), lat: save.museum.lat, lon: save.museum.lon, items: museumItems() };
+  const sig = JSON.stringify(body);
+  if (sig === museumSent) return;
+  fetch(RAID_URL + '?museum', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: sig })
+    .then(r => r.json()).then(j => { if (j && j.ok) { museumSent = sig; try { localStorage.setItem('museumSent', sig); } catch (e) {} } }).catch(() => {});
+}
+let museums = [], museumMarkers = {}, museumsAt = null, museumsT = 0;
+async function loadMuseums(force) {
+  if (!RAID_URL || !map) return;
+  const now = Date.now();
+  if (!force && museumsAt && distM(museumsAt, player) < 400 && now - museumsT < 90000) return;
+  museumsAt = { ...player }; museumsT = now;
+  try {
+    const r = await fetch(`${RAID_URL}?museums&lat=${player.lat.toFixed(4)}&lon=${player.lon.toFixed(4)}`);
+    const j = await r.json(); if (j && j.museums) { museums = j.museums; drawMuseums(); }
+  } catch (e) {}
+}
+function drawMuseums() {
+  if (!map) return;
+  const { pid } = myIds();
+  const list = museums.filter(m => m.pid !== pid);
+  if (save.museum) list.push({ pid, name: playerName(), lat: save.museum.lat, lon: save.museum.lon, items: museumItems(), visits: (museums.find(m => m.pid === pid) || {}).visits || 0, own: true });
+  const keep = new Set();
+  list.forEach(m => {
+    keep.add(m.pid);
+    let mk = museumMarkers[m.pid];
+    if (!mk) {
+      const el = document.createElement('div'); el.className = 'museumPin';
+      el.innerHTML = '<div class="mpIcon">🏛</div><div class="mpName"></div>';
+      el.addEventListener('click', e => { e.stopPropagation(); tryEnterMuseum(museumMarkers[m.pid].data); });
+      mk = museumMarkers[m.pid] = { marker: new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([m.lon, m.lat]).addTo(map), el };
+    }
+    mk.data = m; mk.marker.setLngLat([m.lon, m.lat]);
+    mk.el.classList.toggle('own', !!m.own);
+    mk.el.querySelector('.mpName').textContent = m.own ? 'Your museum' : m.name;
+  });
+  for (const k in museumMarkers) if (!keep.has(k)) { museumMarkers[k].marker.remove(); delete museumMarkers[k]; }
+}
+function updateMuseumPins() {
+  for (const k in museumMarkers) { const mk = museumMarkers[k]; mk.el.classList.toggle('near', distM(player, mk.data) <= MUSEUM_NEAR || SANDBOX); }
+}
+let inMuseum = false;
+async function tryEnterMuseum(m, anywhere = false) {
+  if (inMuseum || state !== 'search') return;
+  const d = distM(player, m);
+  if (!anywhere && !SANDBOX && d > MUSEUM_NEAR) { toast(`🏛 ${m.own ? 'Your museum' : m.name + "'s museum"} is ${Math.round(d)} m away. Walk to it to go in.`, 2600); return; }
+  inMuseum = true; initAudio();
+  if (!m.own) { const { key } = myIds(); fetch(RAID_URL + '?museum', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pid: m.pid, key, visit: 1 }) }).catch(() => {}); }
+  await openMuseum({ name: m.own ? playerName() : m.name, items: (m.items || []).filter(it => BY_ID[it.id]), visits: (m.visits || 0) + (m.own ? 0 : 1), own: !!m.own }, { audioCtx, sound: soundOn });
+  inMuseum = false;
+}
+// ---- choosing the address ----
+function openMuseumSetup() {
+  $('museumSetup').style.display = 'flex'; $('msResults').innerHTML = ''; $('msAddr').value = '';
+  $('msNow').textContent = save.museum ? `Now: ${save.museum.addr}` : '';
+}
+function setMuseum(lat, lon, addr) {
+  save.museum = { lat, lon, addr: String(addr).slice(0, 80) }; save.museumAsked = true; persist();
+  $('museumSetup').style.display = 'none';
+  $('museumRow').textContent = save.museum.addr;
+  toast('🏛 Your museum is built! Everyone who walks by can go in.', 3200);
+  museumSent = ''; syncMuseum(); drawMuseums();
+}
+async function searchAddress() {
+  const q = $('msAddr').value.trim(); if (!q) return;
+  $('msResults').innerHTML = '<div class="msInfo">Searching…</div>';
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=6&countrycodes=il&accept-language=he&q=${encodeURIComponent(q)}`);
+    const j = await r.json();
+    if (!j.length) { $('msResults').innerHTML = '<div class="msInfo">No address found. Try a street and a city, for example: הרצל 10 הרצליה</div>'; return; }
+    $('msResults').innerHTML = '';
+    j.forEach(a => {
+      const b = document.createElement('button'); b.className = 'msRes'; b.textContent = a.display_name.split(',').slice(0, 3).join(',');
+      b.onclick = () => setMuseum(Number(a.lat), Number(a.lon), b.textContent);
+      $('msResults').append(b);
+    });
+  } catch (e) { $('msResults').innerHTML = '<div class="msInfo">No internet connection, try again.</div>'; }
+}
+$('msGo').addEventListener('click', searchAddress);
+$('msAddr').addEventListener('keydown', e => { if (e.key === 'Enter') searchAddress(); });
+$('msHere').addEventListener('click', () => setMuseum(player.lat, player.lon, 'Where I stood on ' + new Date().toLocaleDateString('he-IL')));
+$('msLater').addEventListener('click', () => { $('museumSetup').style.display = 'none'; });
+$('museumChange').addEventListener('click', () => { closeMenu(); openMuseumSetup(); });
+$('museumVisit').addEventListener('click', () => {
+  if (!save.museum) { closeMenu(); openMuseumSetup(); return; }
+  closeMenu(); const { pid } = myIds();
+  tryEnterMuseum({ pid, name: playerName(), lat: save.museum.lat, lon: save.museum.lon, items: museumItems(), visits: (museums.find(m => m.pid === pid) || {}).visits || 0, own: true }, true);
+});
+$('museumRow').textContent = save.museum ? save.museum.addr : 'not chosen yet';
+if (!save.museum && !navigator.webdriver) setTimeout(openMuseumSetup, 1500);
+setInterval(() => { if (state === 'search') { loadMuseums(); syncMuseum(); updateMuseumPins(); } }, 5000);
+setTimeout(() => { loadMuseums(true); syncMuseum(); }, 4000);
+
 window.__game = { tapMarker,
   testFight(mutId, matIdx = 300) {   // dev: fight a test boss with a sword carrying this mutation
     const sw = { id: 'sTest' + mutId, kind: 'sword', typeId: 11 * 20 + 10, style: 11, form: 10, grade: 8, name: 'Test Katana', muts: [mutId], color: '#c8d0da', color2: '#e6b422', mutColor: CMUT[mutId].color, glow: true, tier: 4, value: 1, dmg: 300 };
@@ -2488,5 +2616,6 @@ window.__game = { tapMarker,
     startFight({ id: 'T' + Date.now(), pos: player, mat: MATERIALS[matIdx], mut: null, qty: 1, t: 3, name: 'Test ' + MONSTERS[monsterType(MATERIALS[matIdx])].name });
   },
   testRaid() { startFight({ id: 'TR' + Date.now(), pos: player, mat: MATERIALS[300], mut: 'glacial', qty: 8, t: 3, raid: true, max: 1000000, name: 'Test World Eater' }); },
+  openMuseumSetup, tryEnterMuseum, museumItems, get museums() { return museums; }, loadMuseums,
   get arena() { return arena; }, get bosses() { return bosses; }, googleLook: () => googleLook(map.getStyle()), get lookMode() { return lookMode; }, get center() { const c = map.getCenter(); return [c.lat, c.lng]; }, backToMe, lookAtBoss, startBossFight, useAbility, get stormOn() { return stormOn(); }, get revealed() { return revealed; },  get save() { return save; }, addMaterial, get fight() { return fight; }, get items() { return items; }, get map() { return map; }, get state() { return state; }, get player() { return player; }, set player(p) { player = p; }, startDig, get dug() { return [currentMat && currentMat.name, currentQty, currentMatMut, currentFind && currentFind.name, currentMuts.join(), currentCmut, currentLucky]; }, get bones() { return bones; } };
 

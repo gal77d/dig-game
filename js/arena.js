@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { Retargeter, clean as boneKey } from './retarget.js?v=50';
-import { fbm, makeRockTextures, displace, glowSprite } from './proc.js?v=50';
-import { MOVES, DEATHS, seq } from './skills.js?v=50';
-import { applyOutfit, Aura } from './skins.js?v=50';
-import { buildMonsterModel } from './monsters.js?v=50';
+import { Retargeter, clean as boneKey } from './retarget.js?v=51';
+import { fbm, makeRockTextures, displace, glowSprite } from './proc.js?v=51';
+import { MOVES, DEATHS, seq } from './skills.js?v=51';
+import { applyOutfit, Aura } from './skins.js?v=51';
+import { buildMonsterModel } from './monsters.js?v=51';
 
 // =====================================================================
 // The Pit: the fight moves to an underground cave with its own camera,
