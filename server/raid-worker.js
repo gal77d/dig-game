@@ -186,7 +186,7 @@ async function social(env, b) {
     const base = Math.floor(Number(b.base)), hp = Math.floor(Number(b.hp));
     if (!id || !(base > 0 && base <= 50_000_000) || !(hp > 0 && hp <= base)) return json({ error: 'bad boss' }, 400);
     const m = b.mat || {};
-    const mat = { name: String(m.name || '').slice(0, 60), mut: m.mut ? String(m.mut).slice(0, 30) : null, qty: Math.max(1, Math.min(99, Math.floor(Number(m.qty) || 1))), title: String(m.title || '').slice(0, 60) };
+    const mat = { name: String(m.name || '').slice(0, 60), mut: m.mut ? String(m.mut).slice(0, 30) : null, qty: Math.max(1, Math.min(99, Math.floor(Number(m.qty) || 1))), item: String(m.item || '').slice(0, 60), title: String(m.title || '').slice(0, 60) };
     await env.DB.prepare('INSERT OR IGNORE INTO coops (id, host, base, max, hp, mat, players, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
       .bind(id, p.pid, base, base, hp, JSON.stringify(mat), JSON.stringify({ [p.pid]: { n: p.name, d: 0 } }), now).run();
     if (Math.random() < 0.05) await env.DB.prepare('DELETE FROM coops WHERE updated < ?').bind(now - 6 * 3600e3).run();
@@ -205,7 +205,7 @@ async function social(env, b) {
       if (!(await areFriends(env, p.pid, o))) continue;
       await env.DB.prepare("DELETE FROM invites WHERE kind = 'boss' AND to_pid = ? AND ref = ?").bind(o, id).run();
       await env.DB.prepare("INSERT INTO invites (to_pid, from_pid, from_name, kind, ref, data, created) VALUES (?, ?, ?, 'boss', ?, ?, ?)")
-        .bind(o, p.pid, p.name, id, JSON.stringify({ title: c.mat.title }), now).run();
+        .bind(o, p.pid, p.name, id, JSON.stringify({ title: c.mat.title, item: c.mat.item || '' }), now).run();
       n++;
     }
     return json({ ok: true, sent: n });

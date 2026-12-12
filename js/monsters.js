@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=55';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=56';
 
 // =====================================================================
 // Monster models. Every monster has the same "skeleton" so the fight

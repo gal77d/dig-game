@@ -82,7 +82,7 @@ function inviteText(inv) {
   const n = `<b>${esc(inv.fromName)}</b>`;
   if (inv.kind === 'friend') return `👋 ${n} wants to be your friend`;
   if (inv.kind === 'party') return `👥 ${n} invited you to their group`;
-  if (inv.kind === 'boss') return `⚔️ ${n} needs help with <b>${esc(inv.data && inv.data.title || 'a monster')}</b>!<br><small>Join the fight – you get the material too</small>`;
+  if (inv.kind === 'boss') return `⚔️ ${n} needs help with <b>${esc(inv.data && inv.data.title || 'a monster')}</b>!<br><small>${A.hasFind && inv.data && A.hasFind(inv.data.item) ? 'You already got this one – you can help, but you won\'t get it again' : 'Join the fight – you get the material too'}</small>`;
   return n;
 }
 function showNext() {
@@ -340,8 +340,12 @@ function renderCoopPanel() {
   const full = team.length >= MAX_TEAM;
   const g = data.party;
   const groupLeft = g ? g.members.filter(m => m.pid !== data.pid && !inFight(m.pid)) : [];
-  let h = `<h3>👥 Invite to the fight <button class="frBtn ghost" data-a="close">Back to fight</button></h3>
-  <p>Every friend who joins gives the monster another full life bar (×2, ×3, up to ×${MAX_TEAM}). Everyone who helps gets the material.${team.length ? '' : ' The monster waits while this is open.'}</p>`;
+  const lobby = A.fightLobby && A.fightLobby();
+  let h = lobby
+    ? `<h3>⚔ Before the fight <button class="frBtn" data-a="close">Start the fight</button></h3>
+  <p>Invite friends now – the monster waits until you tap <b>Start the fight</b>. Every friend who joins gives it another full life bar (×2, ×3, up to ×${MAX_TEAM}). Everyone who helps gets the material (a friend who already killed this one can help, but won't get it again).</p>`
+    : `<h3>👥 Invite to the fight <button class="frBtn ghost" data-a="close">Back to fight</button></h3>
+  <p>Every friend who joins gives the monster another full life bar (×2, ×3, up to ×${MAX_TEAM}). Everyone who helps gets the material (a friend who already killed this one can help, but won't get it again).${team.length ? '' : ' The monster waits while this is open.'}</p>`;
   if (team.length) h += `<div id="coopTeam">${team.map(t => `<span>${t.pid === data.pid ? '⭐ ' : ''}${esc(t.name)} <b>${A.fmt(t.dmg)}</b></span>`).join('')}</div>`;
   if (full) h += `<div class="frEmpty">The team is full (${MAX_TEAM}/${MAX_TEAM}).</div>`;
   if (g && groupLeft.length && !full) h += `<button class="btn primary" data-a="invGroup" style="margin:0 0 8px">Invite my whole group (${groupLeft.length})</button>`;
