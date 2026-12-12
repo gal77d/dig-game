@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { fbm, hash } from './proc.js?v=52';
+import { fbm, hash } from './proc.js?v=53';
 
 // =====================================================================
 // Realistic coins: a stamped design and legend drawn as a height map,
