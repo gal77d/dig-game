@@ -2,20 +2,21 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=54';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=54';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=54';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=54';
-import { Retargeter, clean as boneKey } from './retarget.js?v=54';
-import { Arena, monsterType, MONSTERS } from './arena.js?v=54';
-import { initShop, openShop } from './shop.js?v=54';
-import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=54';
-import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=54';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=54';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=54';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=55';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity, MAT_BY_NAME } from './materials.js?v=55';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=55';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=55';
+import { Retargeter, clean as boneKey } from './retarget.js?v=55';
+import { Arena, monsterType, MONSTERS } from './arena.js?v=55';
+import { initShop, openShop } from './shop.js?v=55';
+import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=55';
+import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=55';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=55';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=55';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { BattleMusic } from './music.js?v=54';
-import { openMuseum } from './museum.js?v=54';
+import { BattleMusic } from './music.js?v=55';
+import { openMuseum } from './museum.js?v=55';
+import { initSocial, socialCall, openCoopPanel, closeCoopPanel, coopPanelOpen, setCoopInfo, closeFriends } from './social.js?v=55';
 
 // =====================================================================
 // Settings
@@ -1430,7 +1431,11 @@ let fight = null;
 let keyTilt = 0, keyTiltUntil = 0;
 const SHOVEL_DMG = 16;
 
-async function startFight(boss = null) {
+async function startFight(boss = null, coop = null) {
+  if (coop) {   // joining a friend's fight: the same monster, the same material
+    currentMat = MAT_BY_NAME[coop.mat.name]; currentMatMut = coop.mat.mut || null; currentQty = coop.mat.qty || 1; currentLucky = false;
+    if (!currentMat) { toast('Update the game to join this fight'); return; }
+  }
   const m = boss ? boss.mat : currentMat, t = m.tier, B = !!boss;
   const sw = currentSword(), ar = currentArmor();
   const f = fight = {
@@ -1470,6 +1475,10 @@ async function startFight(boss = null) {
     const st = raidState[boss.id]; f.mHp = st && st.hp != null ? st.hp : boss.max;
     f.raid = { id: boss.id, pending: 0, sync: 0, players: st ? st.players || [] : [] };
   }
+  if (coop) {
+    f.coop = { id: coop.id, base: coop.base, pending: 0, count: coop.count, players: coop.players || [] };
+    f.mMax = coop.max; f.mHp = Math.max(1, coop.hp);
+  }
   state = 'fight';
   $('mName').textContent = (B ? '☠ ' : '') + f.name;
   $('mTier').textContent = boss && boss.raid ? '👑 RAID · ' + MAT_TIERS[t].label : B ? 'WORLD BOSS · ' + MAT_TIERS[t].label : MAT_TIERS[t].label;
@@ -1480,11 +1489,13 @@ async function startFight(boss = null) {
   $('fight').classList.toggle('raidFight', !!(boss && boss.raid));
   $('raidList').innerHTML = '';
   $('fight').classList.remove('raidOpen');
+  closeCoopPanel();
+  showCoopUI(f);
   buildAbilityButtons();
   updateFightUI();
   beep(140, 0.5, 0.25, 'sawtooth'); setTimeout(() => beep(110, 0.6, 0.25, 'sawtooth'), 250);
   vib([200, 80, 200]);
-  toast(B ? `${f.name} awakens!` : `A ${f.name} drags you underground!`, 2200);
+  toast(coop ? `You joined the fight against the ${f.name}!` : B ? `${f.name} awakens!` : `A ${f.name} drags you underground!`, 2200);
   arena.setLoadout(sw ? swordForArena(sw) : null, armorLook(ar), save.skins.outfit, save.skins.aura);
   await arena.enter(m, MAT_TIERS[t].color, B);
   $('fight').style.display = 'flex';
@@ -1531,6 +1542,7 @@ const vulnMult = f => 1 + (f.st.vuln && f.st.vuln.t > 0 ? f.st.vuln.p : 0);
 function damageMonster(n, fam) {
   const f = fight; if (!f || f.phase === 'dead') return;
   if (f.raid) f.raid.pending += Math.round(n);
+  if (f.coop) f.coop.pending += Math.round(n);
   f.mHp = Math.max(0, f.mHp - Math.round(n));
   updateFightUI();
   if (f.mHp <= 0) monsterDown(fam);
@@ -1576,6 +1588,7 @@ function updateFight(dt, now) {
   const sdt = dt * (arena ? arena.slow : 1);
   f.phaseT += sdt;
   if (f.raid) raidSync(f, dt);
+  if (f.coop) coopSync(f);
   if (music.on && f.mMax) music.setAnger(Math.max(0, Math.min(1, (0.7 - f.mHp / f.mMax) / 0.55)));
   if (f.phase === 'entering' || f.phase === 'down' || f.phase === 'dead') return;
   if (f.phase === 'emerge') { if (f.phaseT > 1.9) { f.phase = 'fight'; f.phaseT = 0; f.nextAtk = 1.4; } drawRing(); return; }
@@ -1594,7 +1607,7 @@ function updateFight(dt, now) {
   for (const a of f.arm) a.cd = Math.max(0, a.cd - sdt);
   updateAbilityButtons();
   if (f.phase === 'dead') return;
-  const held = st.freeze > 0 || st.stun > 0 || (arena && arena.inSkill());
+  const held = st.freeze > 0 || st.stun > 0 || (arena && arena.inSkill()) || (coopPanelOpen() && !f.coop);
   const enrage = f.mHp / f.mMax < 0.35 ? 1.45 : 1;
   const slowK = st.slow > 0 ? 0.55 : 1;
 
@@ -1708,7 +1721,7 @@ function resolveStrike(f) {
 }
 
 function fightTap(e) {
-  if (e.target.closest && (e.target.closest('#fEnd') || e.target.closest('.abil'))) return;
+  if (e.target.closest && (e.target.closest('#fEnd') || e.target.closest('.abil') || e.target.closest('#coopRow') || e.target.closest('#coopPanel') || e.target.closest('#invBar'))) return;
   if (state !== 'fight' || !fight || fight.phase !== 'fight' || fight.ringCool > 0 || arena.inSkill()) return;
   const r = fight.ring;
   if (r > 0.78 && r <= 1.06) {
@@ -1754,6 +1767,82 @@ function raidSync(f, dt) {
     if (st.hp === 0 && f.phase !== 'dead') monsterDown();
   });
 }
+// ---------- team fight with friends (social.js does the invites) ----------
+function showCoopUI(f) {
+  const C = f.coop;
+  if (!C || C.count <= 1) setCoopInfo(C ? 'Waiting for friends…' : '');
+  else setCoopInfo(`👥 ${C.count} players · life ×${C.count}`);
+  $('raidList').innerHTML = C && C.players.length > 1 ? C.players.map(p => `<span>${p.name === playerName() ? '⭐ ' : ''}${p.name} <b>${fmt(p.dmg)}</b></span>`).join('') : '';
+  if (C && C.count > 1) $('mTier').textContent = `👥 TEAM ×${C.count} · ` + MAT_TIERS[f.t].label;
+}
+async function ensureCoop() {      // turn this fight into a team fight (the first time you invite someone)
+  const f = fight;
+  if (!f || f.boss || f.phase === 'dead') return null;
+  if (f.coop) return f.coop.id;
+  if (f.coopStarting) return f.coopStarting;
+  const hp0 = f.mHp;
+  const id = 'C' + myIds().pid.slice(1, 9) + Date.now().toString(36);
+  f.coopStarting = socialCall('coopStart', { id, base: f.mMax, hp: Math.max(1, hp0), mat: { name: f.mat.name, mut: f.mut, qty: f.qty, title: `${MAT_TIERS[f.t].label} ${f.name}` } }).then(j => {
+    f.coopStarting = null;
+    if (!j || !j.coop) { toast(j && j.error ? j.error : 'No connection to the game server'); return null; }
+    if (fight !== f) return null;
+    f.coop = { id, base: f.mMax, pending: Math.max(0, hp0 - f.mHp), count: 1, players: j.coop.players || [] };
+    showCoopUI(f);
+    return id;
+  });
+  return f.coopStarting;
+}
+function coopSync(f) {
+  const C = f.coop, now = performance.now();
+  if (now < (C.next || 0) || C.busy) return;
+  C.next = now + 1500; C.busy = true;
+  const send = Math.min(250000, C.pending); C.pending -= send;
+  socialCall('coopHit', { id: C.id, dmg: send }).then(j => {
+    C.busy = false;
+    if (fight !== f) return;
+    if (!j || !j.coop) { C.pending += send; return; }
+    applyCoop(f, j.coop);
+  });
+}
+function applyCoop(f, c) {
+  const C = f.coop;
+  if (c.count > C.count) {
+    const fresh = c.players.filter(p => !C.players.some(q => q.pid === p.pid)).map(p => p.name);
+    arena.banner(`👥 ${fresh.join(', ') || 'A friend'} joined! Life ×${c.count}`, '#7ee35a');
+    beep(660, 0.12, 0.18, 'triangle'); setTimeout(() => beep(990, 0.18, 0.18, 'triangle'), 130);
+  }
+  C.count = c.count; C.players = c.players || [];
+  if (c.max > f.mMax) f.mMax = c.max;
+  const before = f.mHp;
+  if (f.phase !== 'dead') f.mHp = Math.max(0, Math.min(f.mMax, c.hp - C.pending));   // goes UP when someone joins
+  const lost = before - f.mHp;
+  if (lost > 0 && f.phase !== 'dead' && C.count > 1) arena.monsterNum('-' + fmt(lost) + ' (friends)', '#7ee35a');
+  showCoopUI(f);
+  updateFightUI();
+  if (c.hp === 0 && f.phase !== 'dead') monsterDown();
+}
+function openCoopInvite() {
+  if (!RAID_URL) { toast('The game server is not connected'); return; }
+  if (!fight || fight.boss || fight.phase === 'dead') return;
+  openCoopPanel(ensureCoop);
+}
+function canJoinFight() {
+  if (fight || state === 'fight') return 'Finish your own fight first';
+  if (!started) return 'Tap “Start detecting” first, then tap ✓ again';
+  if (state !== 'search') return 'Finish digging first, then tap ✓ again';
+  if (inMuseum) return 'Leave the museum first, then tap ✓ again';
+  for (const id of ['forge', 'bag', 'museum', 'col', 'museumSetup']) { const el = $(id); if (el && el.style.display && el.style.display !== 'none') return 'Close this screen first, then tap ✓ again'; }
+  return true;
+}
+function joinCoop(c) {
+  closeMenu(); closeFriends();
+  activeItem = null;
+  $('panel').style.display = 'none';
+  $('joy').style.display = 'none';
+  $('bossPill').style.display = 'none';
+  startFight(null, c);
+}
+
 function updateFightUI() {
   if (!fight) return;
   $('mHp').style.width = (fight.mHp / fight.mMax * 100) + '%';
@@ -1767,6 +1856,8 @@ function hurtFlash() { const v = $('hurt'); v.classList.remove('on'); void v.off
 function monsterDown(fam) {
   if (fight.phase === 'dead') return;
   fight.phase = 'dead'; fight.phaseT = 0;
+  closeCoopPanel();
+  if (fight.coop && fight.coop.pending > 0) { socialCall('coopHit', { id: fight.coop.id, dmg: Math.min(250000, fight.coop.pending) }); fight.coop.pending = 0; }
   $('dodge').style.display = 'none';
   const dieFor = arena.die(fam);
   music.victory();
@@ -1788,7 +1879,8 @@ function playerDown() {
   fight.tries--;
   fight.phase = 'down';
   $('dodge').style.display = 'none';
-  const what = fight.raid ? 'you have to leave the raid (you can come back and keep fighting)' : fight.boss ? 'the boss gets away' : `the ${fight.name} escapes with the material`;
+  closeCoopPanel();
+  const what = fight.raid ? 'you have to leave the raid (you can come back and keep fighting)' : fight.coop && fight.coop.count > 1 ? 'you have to leave the team fight' : fight.boss ? 'the boss gets away' : `the ${fight.name} escapes with the material`;
   if (fight.tries > 0) {
     $('fEndTitle').textContent = 'You got knocked down';
     $('fEndText').textContent = `${fight.tries} ${fight.tries === 1 ? 'try' : 'tries'} left before ${what}.`;
@@ -1803,12 +1895,13 @@ function playerDown() {
 $('fRetry').addEventListener('click', e => {
   e.stopPropagation();
   const f = fight;
-  f.pHp = f.pMax; f.mHp = f.mMax; f.phase = 'fight'; f.phaseT = 0; f.nextAtk = 1.5; f.ring = 0; f.combo = 0; f.revived = false;
+  f.pHp = f.pMax; if (!f.coop) f.mHp = f.mMax; f.phase = 'fight'; f.phaseT = 0; f.nextAtk = 1.5; f.ring = 0; f.combo = 0; f.revived = false;
   f.st = { freeze: 0, stun: 0, slow: 0, parry: 0 }; f.abil.forEach(a => a.cd = 0); f.barrierUp = false;
   $('fEnd').style.display = 'none'; updateFightUI();
 });
 $('fGiveUp').addEventListener('click', e => { e.stopPropagation(); endFightLost(); });
 async function endFightLost() {
+  closeCoopPanel(); setCoopInfo('');
   $('fEnd').style.display = 'none';
   $('fight').style.display = 'none';
   const wasBoss = fight && fight.boss;
@@ -1857,7 +1950,8 @@ function showMaterialCard() {
   state = 'found';
   const f = fight, m = f.mat, mut = f.mut ? CMUT[f.mut] : null;
   if (!f.raid) addMaterial(m, f.qty, f.mut);   // raid loot is given by claimRaid
-  let bonus = '';
+  let bonus = f.coop && f.coop.count > 1 ? ` · Team fight with ${f.coop.players.filter(p => p.name !== playerName()).map(p => p.name).join(', ')}` : '';
+  setCoopInfo('');
   if (f.raid) {
     bosses = bosses.filter(b => b.id !== f.boss.id);
     const st = raidState[f.boss.id] || { players: f.raid.players, hp: 0 };
@@ -1871,7 +1965,7 @@ function showMaterialCard() {
     bonus = ' · Boss loot: ' + extra.join(', ');
   }
   $('panel').style.display = 'none';
-  $('fRar').textContent = (f.boss ? 'Boss loot · ' : '') + MAT_TIERS[m.tier].label + ' material' + (!f.boss && currentLucky ? ' · LUCKY ⬆' : '');
+  $('fRar').textContent = (f.boss ? 'Boss loot · ' : f.coop && f.coop.count > 1 ? '👥 Team win · ' : '') + MAT_TIERS[m.tier].label + ' material' + (!f.boss && currentLucky ? ' · LUCKY ⬆' : '');
   $('fRar').style.background = MAT_TIERS[m.tier].color;
   $('fName').textContent = (mut ? mut.label + ' ' : '') + m.name;
   $('fPeriod').textContent = `×${f.qty} added to your materials · power ×${m.mult}`;
@@ -2221,6 +2315,13 @@ initForge({
   onEquipGear: () => equipGear()
 });
 initShop({ save, persist, fmt, toast, beep, onSkins: () => applySkins() });
+initSocial({
+  url: () => RAID_URL, myIds, playerName, toast, beep, vib, fmt,
+  setName: n => { try { localStorage.setItem('playerName', n); } catch (e) {} if ($('pName')) $('pName').value = n; },
+  canJoin: canJoinFight, joinCoop,
+  openCoopInvite: () => openCoopInvite(),
+  coopTeam: () => fight && fight.coop ? fight.coop.players : []
+});
 $('shopBtn').addEventListener('click', () => openShop());
 $('openCol').addEventListener('click', () => { closeMenu(); openCollection(); });
 $('closeCol').addEventListener('click', () => { $('col').style.display = 'none'; });
@@ -2622,6 +2723,7 @@ setInterval(() => { if (state === 'search') { loadMuseums(); syncMuseum(); updat
 setTimeout(() => { loadMuseums(true); syncMuseum(); }, 4000);
 
 window.__game = { tapMarker,
+  testMonster(matIdx = 300) { currentMat = MATERIALS[matIdx]; currentQty = 2; currentMatMut = null; activeItem = null; $('panel').style.display = 'none'; startFight(); },   // dev: a normal material monster (can invite friends)
   testFight(mutId, matIdx = 300) {   // dev: fight a test boss with a sword carrying this mutation
     const sw = { id: 'sTest' + mutId, kind: 'sword', typeId: 11 * 20 + 10, style: 11, form: 10, grade: 8, name: 'Test Katana', muts: [mutId], color: '#c8d0da', color2: '#e6b422', mutColor: CMUT[mutId].color, glow: true, tier: 4, value: 1, dmg: 300 };
     save.swords = save.swords.filter(x => x.id !== sw.id); save.swords.push(sw); save.eqSword = sw.id;
