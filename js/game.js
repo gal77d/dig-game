@@ -2,20 +2,20 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=53';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=53';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=53';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=53';
-import { Retargeter, clean as boneKey } from './retarget.js?v=53';
-import { Arena, monsterType, MONSTERS } from './arena.js?v=53';
-import { initShop, openShop } from './shop.js?v=53';
-import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=53';
-import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=53';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=53';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=53';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=54';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity } from './materials.js?v=54';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=54';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=54';
+import { Retargeter, clean as boneKey } from './retarget.js?v=54';
+import { Arena, monsterType, MONSTERS } from './arena.js?v=54';
+import { initShop, openShop } from './shop.js?v=54';
+import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=54';
+import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=54';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=54';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=54';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { BattleMusic } from './music.js?v=53';
-import { openMuseum } from './museum.js?v=53';
+import { BattleMusic } from './music.js?v=54';
+import { openMuseum } from './museum.js?v=54';
 
 // =====================================================================
 // Settings
@@ -628,6 +628,17 @@ function makeRaid(id, pos, seed) {
   });
   return { id, pos, mat, mut: mut || 'glacial', qty: 8, t, raid: true, max: raidMax(t), name: `${mat.base} World Eater` };
 }
+// A raid boss you can see on the map comes to you: it lands a short walk away (on a path you can reach).
+// Its life is still shared with everyone by its id, so it is the same raid for every player.
+const RAID_PULL = 70, RAID_NEAR = 40;
+function pullRaid(b) {
+  const d = distM(player, b.pos);
+  if (d <= RAID_PULL) return;
+  const dir = bearingDeg(player, b.pos);
+  const spot = offsetLL(player, RAID_NEAR, dir);
+  b.pos = (pathsReady && placeOnWay(spot, 50)) || spot;
+  b.pulled = true;
+}
 function scanRaids() {
   if (!RAID_URL) return [];
   const px = player.lon * M_PER_DEG_LON, py = player.lat * M_PER_DEG_LAT;
@@ -637,6 +648,7 @@ function scanRaids() {
     for (let cy = Math.floor((py - RAID_SEE) / RAID_CELL); cy <= Math.floor((py + RAID_SEE) / RAID_CELL); cy++) {
       const old = bosses.find(b => b.id === `R${cx}_${cy}_${win}`);
       const b = old || raidAt(cx, cy, win);
+      if (b && !old && distM(player, b.pos) < RAID_SEE) pullRaid(b);
       if (b && distM(player, b.pos) < RAID_SEE) list.push(b);
     }
   if (sbRaid) { const id = 'RT' + win; list.push(bosses.find(b => b.id === id) || makeRaid(id, offsetLL(player, 30, 90), 4242 + win)); }

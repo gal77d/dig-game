@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { tileFbm } from './proc.js?v=53';
-import { BY_ID, RARITY, MUT, makeFindMesh } from './items.js?v=53';
+import { tileFbm } from './proc.js?v=54';
+import { BY_ID, RARITY, MUT, makeFindMesh } from './items.js?v=54';
 
 // =====================================================================
 // A player's museum: a classical marble hall with their rarest finds in
