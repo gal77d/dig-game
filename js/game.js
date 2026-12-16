@@ -2,21 +2,21 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=56';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity, MAT_BY_NAME } from './materials.js?v=56';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=56';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=56';
-import { Retargeter, clean as boneKey } from './retarget.js?v=56';
-import { Arena, monsterType, MONSTERS } from './arena.js?v=56';
-import { initShop, openShop } from './shop.js?v=56';
-import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=56';
-import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=56';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=56';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=56';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=57';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity, MAT_BY_NAME } from './materials.js?v=57';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=57';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=57';
+import { Retargeter, clean as boneKey } from './retarget.js?v=57';
+import { Arena, monsterType, MONSTERS } from './arena.js?v=57';
+import { initShop, openShop } from './shop.js?v=57';
+import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=57';
+import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=57';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=57';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=57';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { BattleMusic } from './music.js?v=56';
-import { openMuseum } from './museum.js?v=56';
-import { initSocial, socialCall, openCoopPanel, closeCoopPanel, coopPanelOpen, setCoopInfo, closeFriends, friendsData } from './social.js?v=56';
+import { BattleMusic } from './music.js?v=57';
+import { openMuseum } from './museum.js?v=57';
+import { initSocial, socialCall, openCoopPanel, closeCoopPanel, coopPanelOpen, setCoopInfo, closeFriends, friendsData } from './social.js?v=57';
 
 // =====================================================================
 // Settings
@@ -1564,7 +1564,7 @@ function useAbility(i) {
   if (e.execute && f.mHp / f.mMax < 0.3) total *= e.execute;
   if (e.pct) total += f.mMax * e.pct;
   total = Math.round(total);
-  if (e.freeze) { f.st.freeze = Math.max(f.st.freeze, e.freeze); cancelWindup(); }
+  if (e.freeze) { f.st.freeze = Math.max(f.st.freeze, e.freeze * 1.6); cancelWindup(); }   // frozen long enough to land several hits
   if (e.stun) { f.st.stun = Math.max(f.st.stun, e.stun); cancelWindup(); }
   if (e.burn) { f.st.burn = { dps: f.hit * e.burn.dps, t: e.burn.dur }; f.st.burnColor = e.bleed ? 'rgba(220,30,50,0.95)' : 'rgba(255,120,30,0.95)'; }
   if (e.weaken) f.st.weaken = { p: e.weaken.p, t: e.weaken.dur };
@@ -1598,7 +1598,7 @@ function updateFight(dt, now) {
 
   // statuses and passive powers
   const st = f.st;
-  st.freeze = Math.max(0, st.freeze - sdt); st.stun = Math.max(0, st.stun - sdt); st.slow = Math.max(0, st.slow - sdt);
+  if (!(arena && arena.inSkill())) { st.freeze = Math.max(0, st.freeze - sdt); st.stun = Math.max(0, st.stun - sdt); } st.slow = Math.max(0, st.slow - sdt);   // ice only starts melting after the ability animation
   for (const k of ['weaken', 'vuln']) if (st[k] && st[k].t > 0) st[k].t -= sdt;
   if (st.burn && st.burn.t > 0) {
     st.burn.t -= sdt; f.burnAcc += st.burn.dps * sdt; f.burnTick += sdt;
