@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { landscape } from './landscape.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { makeRider } from './rider.js';
 import { rng, trickById, boardMaxAir } from './parts.js';
@@ -126,8 +127,7 @@ export class Surf {
     this.bossLine = new THREE.Mesh(new THREE.BoxGeometry(14, 0.05, 0.05), lineM); scene.add(this.bossLine);
     const lc = document.createElement('canvas'); lc.width = 256; lc.height = 64; const lg = lc.getContext('2d'); lg.fillStyle = '#ff5a4a'; lg.font = '800 34px system-ui'; lg.fillText(`BOSS ${this.boss.air.toFixed(2)} m`, 6, 44);
     this.bossLabel = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(lc), transparent: true, depthTest: false })); this.bossLabel.scale.set(2.4, 0.6, 1); scene.add(this.bossLabel);
-    this.onResize = () => { R.setSize(innerWidth, innerHeight); this.cam.aspect = innerWidth / innerHeight; this.cam.updateProjectionMatrix(); };
-    addEventListener('resize', this.onResize);
+    this.unfit = landscape(this.ui, R, this.cam);
   }
 
   // ---------- the wave ----------
@@ -355,7 +355,7 @@ export class Surf {
   end(result) {
     if (!this.alive) return;
     this.alive = false;
-    removeEventListener('resize', this.onResize);
+    this.unfit();
     this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); });
     this.renderer.dispose(); this.renderer.forceContextLoss();
     this.ui.remove(); this.resolve(result);

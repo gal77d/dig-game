@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { landscape } from './landscape.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildBike, BIKE_DIMS } from './bikemodel.js';
@@ -299,8 +300,7 @@ export class Race {
 
     this.simulateGhost();
     window.__race = this;
-    this.onResize = () => { R.setSize(innerWidth, innerHeight); this.cam.aspect = innerWidth / innerHeight; this.cam.updateProjectionMatrix(); };
-    addEventListener('resize', this.onResize);
+    this.unfit = landscape(this.ui, R, this.cam);
   }
 
   // ---------- physics shared by you and the ghost ----------
@@ -529,7 +529,7 @@ export class Race {
   }
   end(result) {
     this.alive = false;
-    removeEventListener('resize', this.onResize);
+    this.unfit();
     this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); });
     this.renderer.dispose(); this.renderer.forceContextLoss();
     this.ui.remove();
