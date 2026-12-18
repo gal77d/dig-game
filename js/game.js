@@ -2,21 +2,21 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=57';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity, MAT_BY_NAME } from './materials.js?v=57';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=57';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=57';
-import { Retargeter, clean as boneKey } from './retarget.js?v=57';
-import { Arena, monsterType, MONSTERS } from './arena.js?v=57';
-import { initShop, openShop } from './shop.js?v=57';
-import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=57';
-import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=57';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=57';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=57';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=58';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity, MAT_BY_NAME } from './materials.js?v=58';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=58';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=58';
+import { Retargeter, clean as boneKey } from './retarget.js?v=58';
+import { Arena, monsterType, MONSTERS } from './arena.js?v=58';
+import { initShop, openShop } from './shop.js?v=58';
+import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=58';
+import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=58';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=58';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=58';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { BattleMusic } from './music.js?v=57';
-import { openMuseum } from './museum.js?v=57';
-import { initSocial, socialCall, openCoopPanel, closeCoopPanel, coopPanelOpen, setCoopInfo, closeFriends, friendsData } from './social.js?v=57';
+import { BattleMusic } from './music.js?v=58';
+import { openMuseum } from './museum.js?v=58';
+import { initSocial, socialCall, openCoopPanel, closeCoopPanel, coopPanelOpen, setCoopInfo, closeFriends, friendsData } from './social.js?v=58';
 
 // =====================================================================
 // Settings
@@ -685,6 +685,7 @@ function scanBosses() {
     for (let cy = Math.floor((py - BOSS_SEE) / BOSS_CELL); cy <= Math.floor((py + BOSS_SEE) / BOSS_CELL); cy++) {
       const old = bosses.find(b => b.id === `B${cx}_${cy}_${win}`);
       const b = old || bossAt(cx, cy, win);
+      if (b && !old && !dug[b.id] && distM(player, b.pos) < BOSS_SEE) pullRaid(b);   // world bosses come to you too
       if (b && !dug[b.id] && distM(player, b.pos) < BOSS_SEE) list.push(b);
     }
   if (FORCE_BOSS) {

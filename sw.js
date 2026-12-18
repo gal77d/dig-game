@@ -1,6 +1,6 @@
 // Network first, never the stale HTTP cache, so updates show up right away.
 // Falls back to the saved copy only when there is no connection.
-const CACHE = 'relic-v57';
+const CACHE = 'relic-v58';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => {
