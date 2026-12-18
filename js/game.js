@@ -2,21 +2,21 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=58';
-import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity, MAT_BY_NAME } from './materials.js?v=58';
-import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=58';
-import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=58';
-import { Retargeter, clean as boneKey } from './retarget.js?v=58';
-import { Arena, monsterType, MONSTERS } from './arena.js?v=58';
-import { initShop, openShop } from './shop.js?v=58';
-import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=58';
-import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=58';
-import { buildMaterialModel, matThumb } from './matmodels.js?v=58';
-import { makeRockTextures, displace, glowSprite } from './proc.js?v=58';
+import { TIERS, RARITY, MUTATIONS, MUT, FINDS, BY_ID, pickFind, rollMutations, valueOf, makeFindMesh } from './items.js?v=59';
+import { MATERIALS, MAT_TIERS, TRAITS, rollMaterial, rollQuantity, MAT_BY_NAME } from './materials.js?v=59';
+import { initForge, openForge, openBag, currentDetector, buildDetectorModel, currentSword, currentArmor, DETECTOR_CLASSES } from './forge.js?v=59';
+import { CMUT, CMUTS, MUT_RARITY, describe, rollMatMutation, buildSwordModel, ARMORS, SWORDS, FORMS, typeName, swordDmg, armorStats, stormInfo } from './gear.js?v=59';
+import { Retargeter, clean as boneKey } from './retarget.js?v=59';
+import { Arena, monsterType, MONSTERS } from './arena.js?v=59';
+import { initShop, openShop } from './shop.js?v=59';
+import { weather, forceWeather, updateWeather, initWeatherFx, drawWeather, WEATHERS } from './weather.js?v=59';
+import { SHOP, findSkin, applyOutfit, Aura } from './skins.js?v=59';
+import { buildMaterialModel, matThumb } from './matmodels.js?v=59';
+import { makeRockTextures, displace, glowSprite } from './proc.js?v=59';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { BattleMusic } from './music.js?v=58';
-import { openMuseum } from './museum.js?v=58';
-import { initSocial, socialCall, openCoopPanel, closeCoopPanel, coopPanelOpen, setCoopInfo, closeFriends, friendsData } from './social.js?v=58';
+import { BattleMusic } from './music.js?v=59';
+import { openMuseum } from './museum.js?v=59';
+import { initSocial, socialCall, openCoopPanel, closeCoopPanel, coopPanelOpen, setCoopInfo, closeFriends, friendsData } from './social.js?v=59';
 
 // =====================================================================
 // Settings
@@ -677,6 +677,9 @@ function claimRaid(b, st) {
   return got;
 }
 
+// one time per phone, the first world boss you see lands next to you
+function bossPulledOnce() { try { return localStorage.getItem('bossPull1') === '1'; } catch (e) { return true; } }
+function markBossPulled() { try { localStorage.setItem('bossPull1', '1'); } catch (e) {} }
 function scanBosses() {
   const px = player.lon * M_PER_DEG_LON, py = player.lat * M_PER_DEG_LAT;
   const win = Math.floor(Date.now() / 1000 / BOSS_WIN);
@@ -685,7 +688,7 @@ function scanBosses() {
     for (let cy = Math.floor((py - BOSS_SEE) / BOSS_CELL); cy <= Math.floor((py + BOSS_SEE) / BOSS_CELL); cy++) {
       const old = bosses.find(b => b.id === `B${cx}_${cy}_${win}`);
       const b = old || bossAt(cx, cy, win);
-      if (b && !old && !dug[b.id] && distM(player, b.pos) < BOSS_SEE) pullRaid(b);   // world bosses come to you too
+      if (b && !old && !dug[b.id] && distM(player, b.pos) < BOSS_SEE && !bossPulledOnce()) { pullRaid(b); markBossPulled(); }   // one time only: a world boss comes to you
       if (b && !dug[b.id] && distM(player, b.pos) < BOSS_SEE) list.push(b);
     }
   if (FORCE_BOSS) {
