@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { landscape } from './landscape.js';
+import { makeFX, makeSunFlare, tex } from './postfx.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { makeRider } from './rider.js';
 import { rng, trickById, boardMaxAir } from './parts.js';
@@ -90,9 +91,9 @@ export class Surf {
     const hgt = (x, y) => Math.sin(x * 0.098 + Math.sin(y * 0.05) * 2) + Math.sin(y * 0.123 + x * 0.04) * 0.8 + Math.sin((x + y) * 0.21) * 0.35 + Math.sin((x - y * 1.3) * 0.31) * 0.25;
     for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) { const dx = hgt(x + 1, y) - hgt(x - 1, y), dy = hgt(x, y + 1) - hgt(x, y - 1), i = (y * 256 + x) * 4; img.data[i] = 128 - dx * 50; img.data[i + 1] = 128 - dy * 50; img.data[i + 2] = 255; img.data[i + 3] = 255; }
     ng.putImageData(img, 0, 0);
-    const nrm = new THREE.CanvasTexture(nc); nrm.wrapS = nrm.wrapT = THREE.RepeatWrapping; nrm.repeat.set(30, 16);
+    const nrm = tex('waternormals.jpg', [22, 12], false);
     this.nrm = nrm;
-    const water = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.22, metalness: 0.05, envMapIntensity: 0.7, normalMap: nrm, normalScale: new THREE.Vector2(0.35, 0.35) });
+    const water = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.22, metalness: 0.05, envMapIntensity: 0.7, normalMap: nrm, normalScale: new THREE.Vector2(0.55, 0.55) });
     this.ocean = new THREE.Mesh(geo, water); this.ocean.receiveShadow = true; scene.add(this.ocean);
     // beach, palms and hills far away (toward +Z)
     const sand = new THREE.Mesh(new THREE.PlaneGeometry(600, 200), new THREE.MeshStandardMaterial({ color: 0xe8d4a8, roughness: 1 })); sand.rotation.x = -Math.PI / 2; sand.position.set(100, -0.6, 160); scene.add(sand);
@@ -127,7 +128,9 @@ export class Surf {
     this.bossLine = new THREE.Mesh(new THREE.BoxGeometry(14, 0.05, 0.05), lineM); scene.add(this.bossLine);
     const lc = document.createElement('canvas'); lc.width = 256; lc.height = 64; const lg = lc.getContext('2d'); lg.fillStyle = '#ff5a4a'; lg.font = '800 34px system-ui'; lg.fillText(`BOSS ${this.boss.air.toFixed(2)} m`, 6, 44);
     this.bossLabel = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(lc), transparent: true, depthTest: false })); this.bossLabel.scale.set(2.4, 0.6, 1); scene.add(this.bossLabel);
-    this.unfit = landscape(this.ui, R, this.cam);
+    this.fx = makeFX(R, scene, this.cam, { bloom: 0.45, threshold: 0.8 });
+    this.flare = makeSunFlare(scene, new THREE.Vector3(-12, 25, 18));
+    this.unfit = landscape(this.ui, R, this.cam, (w, h) => this.fx.setSize(w, h));
   }
 
   // ---------- the wave ----------
@@ -273,7 +276,8 @@ export class Surf {
     this.cam.position.lerp(want, Math.min(1, dt * 3));
     this.cam.lookAt(target.clone().add(new THREE.Vector3(2.5, who.air ? 1.4 : 0.9, 0)));
     this.sun.position.copy(target).add(new THREE.Vector3(-12, 25, 18)); this.sun.target.position.copy(target);
-    this.renderer.render(this.scene, this.cam);
+    this.flare.update(this.cam);
+    this.fx.render(dt, this.me.air ? 0.3 : this.phase === 'ride' ? this.speed * 0.5 : 0);
   }
   runBoss(dt) {
     const gh = this.gh;

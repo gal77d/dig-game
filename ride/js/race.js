@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { landscape } from './landscape.js';
+import { makeFX, makeSunFlare, tex } from './postfx.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildBike, BIKE_DIMS } from './bikemodel.js';
@@ -160,8 +161,8 @@ export class Race {
     const gTrack = geo.clone(); gTrack.setIndex(idxTrack); gTrack.computeVertexNormals();
     const gGrass = geo.clone(); gGrass.setIndex(idxGrass); gGrass.computeVertexNormals();
     dirt.repeat.set(1.2, 1.4); grass.repeat.set(1, 1);
-    const trackMesh = new THREE.Mesh(gTrack, new THREE.MeshStandardMaterial({ map: dirt, roughness: 0.95 })); trackMesh.receiveShadow = true;
-    const grassMesh = new THREE.Mesh(gGrass, new THREE.MeshStandardMaterial({ map: grass, roughness: 1, vertexColors: true })); grassMesh.receiveShadow = true;
+    const trackMesh = new THREE.Mesh(gTrack, new THREE.MeshStandardMaterial({ map: tex('dirt.jpg', [0.9, 1.1]), normalMap: tex('dirt_n.jpg', [0.9, 1.1], false), normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.97 })); trackMesh.receiveShadow = true;
+    const grassMesh = new THREE.Mesh(gGrass, new THREE.MeshStandardMaterial({ map: tex('grass.jpg', [0.5, 0.5]), color: 0xc9d6b0, roughness: 1, vertexColors: true })); grassMesh.receiveShadow = true;
     scene.add(trackMesh, grassMesh);
     // ---- trees, rocks, tape, start and finish gates ----
     // ---- realistic trees: pines with layered, drooping branches and leafy trees, coloured per vertex ----
@@ -220,7 +221,7 @@ export class Race {
     }
     tufts.receiveShadow = true; scene.add(tufts);
     const rockTex = canvasTex(128, 128, (g, w, h) => noiseFill(g, w, h, '#8a8378', [150, 145, 135], 3000, 3));
-    const rockM = new THREE.MeshStandardMaterial({ map: rockTex, color: 0xb0a898, roughness: 0.92, flatShading: true });
+    const rockM = new THREE.MeshStandardMaterial({ map: tex('rock.jpg'), normalMap: tex('rock_n.jpg', [1, 1], false), color: 0xd8d0c4, roughness: 0.9 });
     const rockG = new THREE.IcosahedronGeometry(0.5, 1); { const p = rockG.attributes.position; for (let i = 0; i < p.count; i++) { const f = 0.82 + 0.3 * (0.5 + 0.5 * Math.sin(p.getX(i) * 13.1 + p.getY(i) * 7.7 + p.getZ(i) * 9.3)); p.setXYZ(i, p.getX(i) * f, p.getY(i) * f * 0.8, p.getZ(i) * f); } rockG.computeVertexNormals(); }
     this.rockZones = [];
     for (const f of T.feats) {
@@ -300,7 +301,9 @@ export class Race {
 
     this.simulateGhost();
     window.__race = this;
-    this.unfit = landscape(this.ui, R, this.cam);
+    this.fx = makeFX(R, scene, this.cam, { bloom: 0.25, threshold: 0.9 });
+    this.flare = makeSunFlare(scene, new THREE.Vector3(18, 30, 10));
+    this.unfit = landscape(this.ui, R, this.cam, (w, h) => this.fx.setSize(w, h));
   }
 
   // ---------- physics shared by you and the ghost ----------
@@ -513,7 +516,8 @@ export class Race {
     this.ui.querySelector('.rSpd').textContent = Math.round(me.v * 3.6) + ' km/h';
     const gap = this.gapSeconds();
     const ge = this.ui.querySelector('.rGap'); ge.textContent = (gap > 0 ? '+' : '') + gap.toFixed(1) + 's'; ge.style.color = gap <= 0 ? '#7ee35a' : '#ff6a5a';
-    this.renderer.render(this.scene, this.cam);
+    this.flare.update(this.cam);
+    this.fx.render(dt, Math.max(0, (me.v - 9) / 10));
   }
   // how many seconds behind (+) or ahead (-) of the ghost you are
   gapSeconds() {
