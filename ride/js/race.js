@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildBike, BIKE_DIMS } from './bikemodel.js';
 import { makeRider } from './rider.js';
 import { rng, BIKE_TRICKS, trickById } from './parts.js';
-import { sfx } from './sound.js';
+import { sfx, rideSound } from './sound.js';
 
 // =====================================================================
 // Downhill race against the boss's ghost.
@@ -54,9 +54,11 @@ function makeTrack(seed, tier) {
   // features: jumps and rock gardens
   const feats = [];
   let s = 70;
-  const jumpH = 1.0 + tier * 0.07;
+  const jumpH = 1.5 + tier * 0.08;
   while (s < len - 70) {
-    if (r() < 0.72) { const h = jumpH * (0.8 + r() * 0.5), gap = 5 + h * 3.4 + r() * 3; feats.push({ type: 'jump', s0: s, h, gap, land: 9 }); s += 12 + gap + 9 + 20 + r() * 30; }
+    const megaHere = (feats.filter(f => f.mega).length < 2) && s > len * (feats.some(f => f.mega) ? 0.6 : 0.3) && r() < 0.6;
+    if (megaHere) { const h = 3.6 + r() * 0.8, gap = 18 + r() * 5; feats.push({ type: 'jump', s0: s, h, gap, land: 16, kick: 13, mega: true }); s += 15 + gap + 16 + 30; }
+    else if (r() < 0.72) { const h = jumpH * (0.8 + r() * 0.5), gap = 5 + h * 3.4 + r() * 3; feats.push({ type: 'jump', s0: s, h, gap, land: 9, kick: 6 }); s += 12 + gap + 9 + 20 + r() * 30; }
     else { const lane = r() < 0.5 ? -1 : 1; feats.push({ type: 'rocks', s0: s, len: 10, lane }); s += 35 + r() * 25; }
   }
   // height of the track surface at distance s (base line + jump shapes)
@@ -65,8 +67,8 @@ function makeTrack(seed, tier) {
     let y = 0;
     for (const f of feats) {
       if (f.type !== 'jump') continue;
-      const a = f.s0 - 7;
-      if (s > a && s <= f.s0) y += f.h * Math.pow((s - a) / 7, 1.6);                        // kicker
+      const a = f.s0 - f.kick;
+      if (s > a && s <= f.s0) y += f.h * Math.pow((s - a) / f.kick, 2.1);                        // kicker
       else if (s > f.s0 && s < f.s0 + f.gap) { const k = (s - f.s0) / f.gap; y += f.h * (1 - smooth(0, 0.12, k)) - 0.5 * Math.sin(Math.PI * k) * smooth(0, 0.2, k) * smooth(1, 0.8, k); }   // the gap
       else if (s >= f.s0 + f.gap && s < f.s0 + f.gap + f.land) { const k = (s - f.s0 - f.gap) / f.land; y += f.h * 0.92 * (1 - smooth(0, 1, k)); }     // landing
     }
@@ -94,30 +96,46 @@ export class Race {
       <div class="rTrick"></div>
       <div class="rCount"></div>
       <div class="rGuide"></div>
-      <div class="rHint">Drag left / right to steer · Swipe in the air for tricks</div>
+      <div class="rJump"><i></i><span>↑</span><b>JUMP</b></div>
+      <div class="rHint">Left side: drag to steer · Right side: swipe ↑ at the lip to jump · In the air: swipe for tricks</div>
       <div class="rEnd" style="display:none"></div>`;
     document.body.append(this.ui);
     this.keys = {}; this.steerIn = 0;
     // the swipe guide shown while you are in the air
     const g = this.ui.querySelector('.rGuide'), pos = { u: [0, -1], d: [0, 1], l: [-1, 0], r: [1, 0], ul: [-0.72, -0.72], ur: [0.72, -0.72], dl: [-0.72, 0.72], dr: [0.72, 0.72] };
-    g.innerHTML = BIKE_TRICKS.filter(t => pos[t.dir]).map(t => { const [x, y] = pos[t.dir], own = this.trickIds.includes(t.id); return `<span class="${own ? '' : 'lock'}" style="left:${50 + x * 40}%;top:${50 + y * 40}%">${own ? '' : '🔒'}${t.name}</span>`; }).join('') + '<i></i>';
-    // touch: drag sideways to steer; a quick flick in the air is a trick
+    const own = t => this.trickIds.includes(t.id);
+    g.innerHTML = BIKE_TRICKS.filter(t => t.seq.length === 1 && pos[t.seq[0]]).map(t => { const [x, y] = pos[t.seq[0]]; return `<span class="${own(t) ? '' : 'lock'}" style="left:${50 + x * 40}%;top:${50 + y * 40}%">${own(t) ? '' : '🔒'}${t.name}</span>`; }).join('') + '<i></i>'
+      + '<div class="rCombos">' + BIKE_TRICKS.filter(t => t.seq.length > 1).map(t => `<b class="${own(t) ? '' : 'lock'}">${own(t) ? '' : '🔒'}${t.seq.map(d => ({ u: '↑', d: '↓', l: '←', r: '→' })[d]).join('')} ${t.name}</b>`).join('') + '</div>';
+    // touch: drag on the left to steer; swipe up on the right at the lip to jump; in the air draw a trick
     const P = e => { const rot = this.ui.classList.contains('rot'); return rot ? { x: e.clientY, y: innerWidth - e.clientX } : { x: e.clientX, y: e.clientY }; };
+    const W = () => this.ui.classList.contains('rot') ? innerHeight : innerWidth;
+    const dir8 = (dx, dy) => ['r', 'dr', 'd', 'dl', 'l', 'ul', 'u', 'ur'][((Math.round(Math.atan2(dy, dx) * 4 / Math.PI) % 8) + 8) % 8];
+    this.seq = []; this.seqT = 0;
     let touch = null;
-    this.ui.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; const p = P(e); touch = { id: e.pointerId, x0: p.x, y0: p.y, x: p.x, y: p.y, t0: performance.now() }; this.ui.querySelector('.rHint').style.opacity = 0; });
-    this.ui.addEventListener('pointermove', e => { if (!touch || e.pointerId !== touch.id) return; const p = P(e); touch.x = p.x; touch.y = p.y; if (!this.me.air) this.steerIn = Math.max(-1, Math.min(1, (p.x - touch.x0) / 70)); });
+    this.ui.addEventListener('pointerdown', e => {
+      if (e.target.closest('button')) return; const p = P(e);
+      touch = { id: e.pointerId, x0: p.x, y0: p.y, ax: p.x, ay: p.y, segs: [], right: p.x > W() * 0.5 };
+      this.ui.querySelector('.rHint').style.opacity = 0;
+    });
+    this.ui.addEventListener('pointermove', e => {
+      if (!touch || e.pointerId !== touch.id) return; const p = P(e);
+      if (!this.me.air && !touch.right) this.steerIn = Math.max(-1, Math.min(1, (p.x - touch.x0) / 70));
+      // split the finger's path into straight parts (for combos like ↑ then →)
+      const dx = p.x - touch.ax, dy = p.y - touch.ay;
+      if (Math.hypot(dx, dy) > 38) { const d = dir8(dx, dy); if (touch.segs[touch.segs.length - 1] !== d) touch.segs.push(d); touch.ax = p.x; touch.ay = p.y; }
+    });
     const up = e => {
       if (!touch || e.pointerId !== touch.id) return;
-      const p = P(e), dx = p.x - touch.x0, dy = p.y - touch.y0, dist = Math.hypot(dx, dy), dt = performance.now() - touch.t0;
-      if (this.me.air || this.me.airSoon) {
-        if (dist < 18) this.swipe('tap');
-        else if (dist > 28) {
-          const a = Math.atan2(dy, dx) * 180 / Math.PI;   // 0 = right, 90 = down
-          const dirs = ['r', 'dr', 'd', 'dl', 'l', 'ul', 'u', 'ur'];
-          let d = dirs[((Math.round(a / 45) % 8) + 8) % 8];
-          if (d === 'u' && dist > 170) d = 'uu';
-          this.swipe(d);
-        }
+      const p = P(e), dx = p.x - touch.x0, dy = p.y - touch.y0, dist = Math.hypot(dx, dy);
+      if (!this.me.air) {
+        if (touch.right && dy < -35 && Math.abs(dy) > Math.abs(dx)) this.pop();
+      } else {
+        let segs = touch.segs.slice();
+        if (!segs.length) segs = dist < 18 ? ['tap'] : [dir8(dx, dy)];
+        // straight-ish strokes count as one direction
+        segs = segs.filter((d, i) => i === 0 || d !== segs[i - 1]);
+        if (segs.length > 2) segs = [segs[0], segs[segs.length - 1]];
+        this.seq.push(...segs); this.seqT = 0.3;   // wait a moment in case a second swipe follows
       }
       touch = null; this.steerIn = 0;
     };
@@ -365,7 +383,8 @@ export class Race {
       // launch off a kicker lip
       for (const f of T.feats) if (f.type === 'jump' && R.s < f.s0 && ns >= f.s0) {
         const ang = Math.atan2(T.surfY(f.s0) - T.surfY(f.s0 - 1.2), 1.2);
-        R.air = true; R.cv = 0; R.compress = 0; R.vy = R.v * Math.sin(ang) * P.airK + 1.8; R.v = R.v * Math.cos(ang); R.y = T.surfY(f.s0); R.airT = 0; R.trick = null; R.trickT = 0; R.tricksDone = [];
+        const q = R.popAt != null && R.s - R.popAt < 12 ? R.popQ : (R.autoPop || 0.2); R.popAt = null;
+        R.air = true; R.cv = 0; R.compress = 0; R.vy = (R.v * Math.sin(ang) * P.airK + 1.8) * (0.55 + 0.75 * q) * (f.mega ? 1.35 : 1); R.mega = !!f.mega; R.v = R.v * Math.cos(ang); R.y = T.surfY(f.s0); R.airT = 0; R.trick = null; R.trickT = 0; R.tricksDone = [];
         if (R === this.me) sfx('whoosh');
       }
       R.s = ns;
@@ -382,9 +401,9 @@ export class Race {
           if (R === this.me) { this.popup('💥 CRASH', '#ff5a4a'); sfx('crash'); }
         } else {
           if (R.trick) { R.tricksDone.push(R.trick); R.trick = null; }
-          const boost = R.tricksDone.reduce((a, t) => a + t.boost, 0);
+          const boost = R.tricksDone.reduce((a, t) => a + t.boost, 0) * (R.tricksDone.length > 1 ? 1 + 0.5 * (R.tricksDone.length - 1) : 1);
           R.v += boost * 0.55; R.cv = -Math.min(6, Math.abs(R.vy) * 0.9);
-          if (R === this.me) { sfx('land'); if (boost) this.popup(`🚀 +${Math.round(boost * 0.55 * 3.6)} km/h`, '#ffd45a'); }
+          if (R === this.me) { sfx('land'); if (boost) this.popup(R.tricksDone.length > 1 ? `🔥 COMBO ×${R.tricksDone.length}  +${Math.round(boost * 0.55 * 3.6)} km/h` : `🚀 +${Math.round(boost * 0.55 * 3.6)} km/h`, '#ffd45a'); }
         }
       }
     }
@@ -394,7 +413,7 @@ export class Race {
 
   // the ghost's whole run is worked out before the race starts
   simulateGhost() {
-    const P = this.params(this.boss.power), R = { ...this.ghost, s: 10, x: 0.9, v: 0, pedal: 0, dist: 0, crash: 0, compress: 0, tricksDone: [] };
+    const P = this.params(this.boss.power), R = { ...this.ghost, s: 10, x: 0.9, v: 0, pedal: 0, dist: 0, crash: 0, compress: 0, tricksDone: [], autoPop: 0.55 + Math.min(0.35, this.boss.tier * 0.05) };
     const r = rng(this.boss.seed + 3), tricks = BIKE_TRICKS.filter(t => t.tier <= Math.max(1, this.boss.tier - 1));
     const tl = []; let t = 0; const dt = 1 / 60;
     this.t = 0;
@@ -411,18 +430,40 @@ export class Race {
     this.ghostRider = R;
   }
 
-  swipe(dir) {
-    const t = BIKE_TRICKS.find(x => x.dir === dir) || (dir === 'uu' ? BIKE_TRICKS.find(x => x.dir === 'u') : null);
-    if (!t) return;
+  // turn the swipes you drew into a trick (called every frame while a swipe is waiting)
+  resolveSwipes(dt) {
+    if (!this.seq.length) return;
+    this.seqT -= dt;
+    const seq = this.seq.length > 1 ? this.seq.map(d => ({ ul: 'u', ur: 'u', dl: 'd', dr: 'd' })[d] || d) : this.seq.slice();   // combos use the 4 main directions
+    const exact = BIKE_TRICKS.find(t => t.seq.join() === seq.join());
+    const longer = BIKE_TRICKS.some(t => t.seq.length > seq.length && t.seq.slice(0, seq.length).join() === seq.join() && this.trickIds.includes(t.id));
+    if (this.seqT > 0 && longer && seq.length < 2) return;     // maybe a combo: wait for the next swipe
+    this.seq = [];
+    let t = exact;
+    if (!t) { this.popup('? Unknown swipe', '#ffb27a'); return; }
     if (!this.trickIds.includes(t.id)) {
-      if (dir === 'uu' && this.trickIds.includes('backflip')) return this.doTrick(trickById('bike', 'backflip'));
-      return this.popup('🔒 ' + t.name + ' – win bosses to learn it', '#ffb27a');
+      // locked combo: fall back to the first part if you know it
+      const first = t.seq.length > 1 && BIKE_TRICKS.find(x => x.seq.join() === t.seq[0] && this.trickIds.includes(x.id));
+      this.popup('🔒 ' + t.name + ' – win bosses to learn it', '#ffb27a');
+      if (!first) return; t = first;
     }
     this.doTrick(t);
+  }
+  // swipe up on the right side at the lip of a jump: the better the timing, the higher you fly
+  pop() {
+    const me = this.me; if (me.air || this.state !== 'race') return;
+    const f = this.track.feats.find(f => f.type === 'jump' && f.s0 - me.s > -0.5 && f.s0 - me.s < 9);
+    if (!f) { me.popQ = 0.15; me.popAt = me.s; return; }
+    const d = f.s0 - me.s;
+    me.popQ = d < 0.2 ? 0.9 : d < 2.2 ? 1 - (d / 2.2) * 0.35 : d < 5 ? 0.45 : 0.25;
+    me.popAt = me.s;
+    this.popup(me.popQ > 0.85 ? 'PERFECT POP' : me.popQ > 0.6 ? 'GOOD POP' : 'EARLY', me.popQ > 0.85 ? '#7ee35a' : me.popQ > 0.6 ? '#ffd45a' : '#ffb27a');
+    sfx('pump');
   }
   doTrick(t) {
     const R = this.me;
     if (!R.air || R.trick || R.crash > 0 || this.state !== 'race') return;
+    if (R.tricksDone && R.tricksDone.length) R.combo = (R.combo || 1) + 1;
     R.trick = t; R.trickT = 0; sfx('trick');
     this.popup(t.name, '#fff');
   }
@@ -507,7 +548,7 @@ export class Race {
 
   start() {
     return new Promise(res => {
-      this.resolve = res; this.state = 'count'; this.t = 0; this.countT = 3;
+      this.resolve = res; this.state = 'count'; this.t = 0; this.countT = 3; this.snd = rideSound();
       this.last = performance.now(); this.alive = true;
       const loop = now => { if (!this.alive) return; const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now; this.frame(dt); requestAnimationFrame(loop); };
       requestAnimationFrame(loop);
@@ -525,7 +566,9 @@ export class Race {
       if (this.countT <= 0) { this.state = 'race'; setTimeout(() => cnt.style.display = 'none', 700); }
     }
     if (this.state === 'race' || this.state === 'done') {
-      if (me.air && me.trick) slow = 0.75;   // a little slow motion while you do a trick
+      if (me.air && (me.trick || this.seq.length)) slow = me.mega ? 0.45 : 0.75;   // slow motion while you do a trick
+      else if (me.air && me.mega) slow = 0.6;
+      this.resolveSwipes(dt);
       const sdt = dt * slow;
       this.t += sdt;
       if (!me.done) this.stepRider(me, P, sdt, { steer: this.steerIn });
@@ -551,18 +594,22 @@ export class Race {
     this.dust = this.dust.filter(d => { d.life -= dt; d.s.scale.multiplyScalar(1 + dt * 1.2); d.s.position.y += dt * 0.3; d.s.material.opacity = Math.max(0, d.life / 1.2) * 0.8; if (d.life <= 0) { this.scene.remove(d.s); d.s.material.dispose(); return false; } return true; });
     // camera follows you on a soft spring, looking ahead down the track
     const T = this.track, sm = T.frame(me.s), ahead = T.frame(me.s + 6), ease = x => 1 - Math.exp(-dt * x);
-    const side = me.air && me.trick ? 1.8 : 0;
-    const want = me.g.position.clone().addScaledVector(sm.flat, -4.6).add(new THREE.Vector3(0, 1.9 + (me.air ? 0.5 : 0), 0)).addScaledVector(sm.right, side - (me.x || 0) * 0.25);
+    const side = me.air && me.mega ? 5.5 : me.air && me.trick ? 1.8 : 0;
+    const want = me.g.position.clone().addScaledVector(sm.flat, me.mega && me.air ? -2.5 : -4.6).add(new THREE.Vector3(0, 1.9 + (me.air ? (me.mega ? 0.2 : 0.5) : 0), 0)).addScaledVector(sm.right, side - (me.x || 0) * 0.25);
     if (!this.camInit) { this.cam.position.copy(want); this.camLook = me.g.position.clone(); this.camInit = true; }
-    this.cam.position.lerp(want, ease(me.air ? 3.5 : 4.5));
+    this.cam.position.lerp(want, ease(me.air ? (me.mega ? 2.5 : 3.5) : 4.5));
     const minY = Math.max(T.surfY(Math.max(0, me.s - 4.6)), T.surfY(me.s)) + 1.1; if (this.cam.position.y < minY) this.cam.position.y += (minY - this.cam.position.y) * ease(10);
-    const lookT = me.g.position.clone().lerp(ahead.p.clone().setY(T.surfY(me.s + 6)), 0.45).add(new THREE.Vector3(0, 0.8, 0));
-    this.camLook.lerp(lookT, ease(7));
+    const lookT = me.air ? me.g.position.clone().addScaledVector(sm.flat, 1.5).add(new THREE.Vector3(0, 0.6, 0)) : me.g.position.clone().lerp(ahead.p.clone().setY(T.surfY(me.s + 6)), 0.45).add(new THREE.Vector3(0, 0.8, 0));
+    this.camLook.lerp(lookT, ease(me.air ? 9 : 7));
     const look = this.camLook.clone();
     if (me.shake > 0) { look.x += (Math.random() - 0.5) * me.shake * 0.08; look.y += (Math.random() - 0.5) * me.shake * 0.08; me.shake -= dt * 2; }
     this.cam.up.set(0, 1, 0).applyAxisAngle(sm.flat, -(me.lean || 0) * 0.18);
     this.cam.lookAt(look);
     this.cam.fov += ((58 + Math.min(16, me.v * 0.55)) - this.cam.fov) * ease(2); this.cam.updateProjectionMatrix();
+    // jump prompt on the right side as a kicker comes up
+    { const f = this.track.feats.find(f => f.type === 'jump' && f.s0 - me.s > 0 && f.s0 - me.s < Math.max(10, me.v * 1.1));
+      const jp = this.ui.querySelector('.rJump'); const on = !!f && !me.air && this.state === 'race';
+      jp.classList.toggle('on', on); if (on) { const d = f.s0 - me.s; jp.querySelector('i').style.transform = `scale(${Math.max(0.25, Math.min(1.6, d / 4))})`; jp.classList.toggle('now', d < 2.2); jp.querySelector('b').textContent = f.mega ? 'MEGA JUMP' : 'JUMP'; } }
     // swipe guide while in the air
     this.ui.querySelector('.rGuide').classList.toggle('on', !!(me.air && !me.trick && this.state === 'race'));
     this.sun.position.copy(me.g.position).add(new THREE.Vector3(18, 30, 10)); this.sun.target.position.copy(me.g.position);
@@ -573,6 +620,7 @@ export class Race {
     this.ui.querySelector('.rSpd').textContent = Math.round(me.v * 3.6) + ' km/h';
     const gap = this.gapSeconds();
     const ge = this.ui.querySelector('.rGap'); ge.textContent = (gap > 0 ? '+' : '') + gap.toFixed(1) + 's'; ge.style.color = gap <= 0 ? '#7ee35a' : '#ff6a5a';
+    this.snd.update(dt, me.v, !me.air && this.state === 'race', !me.pedalling);
     this.flare.update(this.cam);
     this.fx.render(dt, Math.max(0, (me.v - 9) / 10));
   }
@@ -589,7 +637,7 @@ export class Race {
     setTimeout(() => this.end({ win, time: this.me.time || null, ghost: this.ghostTime }), 1800);
   }
   end(result) {
-    this.alive = false;
+    this.alive = false; if (this.snd) this.snd.stop();
     this.unfit();
     this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); });
     this.renderer.dispose(); this.renderer.forceContextLoss();

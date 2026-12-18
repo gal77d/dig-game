@@ -25,3 +25,20 @@ export function sfx(name) {
     case 'tap': tone(c, 700, t, 0.06, 0.1, 'triangle'); break;
   }
 }
+
+// continuous riding sounds: tyres on dirt, wind, and the freewheel ticking when you coast
+export function rideSound() {
+  const c = on ? audio() : null; if (!c) return { update() {}, stop() {} };
+  const mk = (type, f, q) => { const n = noise(c, 2); n.loop = true; const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = c.createGain(); g.gain.value = 0; n.connect(fl); fl.connect(g); g.connect(c.destination); n.start(); return { n, fl, g }; };
+  const tyre = mk('bandpass', 300, 0.8), wind = mk('highpass', 900, 0.5);
+  let tick = 0, alive = true;
+  return {
+    update(dt, v, ground, coasting) {
+      if (!alive) return; const t = c.currentTime;
+      tyre.g.gain.setTargetAtTime(ground ? Math.min(0.22, v * 0.012) : 0, t, 0.05); tyre.fl.frequency.setTargetAtTime(180 + v * 22, t, 0.1);
+      wind.g.gain.setTargetAtTime(Math.min(0.16, v * v * 0.0005), t, 0.2);
+      if (ground && coasting && v > 2) { tick -= dt * v * 1.6; if (tick < 0) { tick = 1; tone(c, 2600 + Math.random() * 300, t, 0.012, 0.02, 'square'); } }
+    },
+    stop() { alive = false; for (const x of [tyre, wind]) { try { x.g.gain.setTargetAtTime(0, c.currentTime, 0.1); setTimeout(() => x.n.stop(), 400); } catch (e) {} } }
+  };
+}

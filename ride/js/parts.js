@@ -73,16 +73,16 @@ export function starterParts() {
 // ---------- tricks ----------
 // dur: seconds of air it needs. boost: extra speed after a clean landing (bike) / style points (surf).
 export const BIKE_TRICKS = [
-  { id: 'tabletop', name: 'Tabletop', dur: 0.6, boost: 2.2, tier: 1, swipe: 'Tap', dir: 'tap' },
-  { id: 'nohander', name: 'No-Hander', dur: 0.55, boost: 2.0, tier: 1, swipe: 'Swipe ↘', dir: 'dr' },
-  { id: 'superman', name: 'Superman', dur: 0.8, boost: 3.2, tier: 2, swipe: 'Swipe ↙', dir: 'dl' },
-  { id: 'spin360', name: '360', dur: 0.85, boost: 3.6, tier: 2, swipe: 'Swipe ←', dir: 'l' },
-  { id: 'tailwhip', name: 'Tailwhip', dur: 0.8, boost: 4.0, tier: 3, swipe: 'Swipe →', dir: 'r' },
-  { id: 'backflip', name: 'Backflip', dur: 1.0, boost: 5.0, tier: 3, swipe: 'Swipe ↑', dir: 'u' },
-  { id: 'frontflip', name: 'Frontflip', dur: 1.05, boost: 5.5, tier: 4, swipe: 'Swipe ↓', dir: 'd' },
-  { id: 'flipwhip', name: 'Flip Whip', dur: 1.2, boost: 6.5, tier: 5, swipe: 'Swipe ↗', dir: 'ur' },
-  { id: 'cork720', name: 'Cork 720', dur: 1.3, boost: 7.5, tier: 6, swipe: 'Swipe ↖', dir: 'ul' },
-  { id: 'double', name: 'Double Backflip', dur: 1.6, boost: 10, tier: 7, swipe: 'Long swipe ↑', dir: 'uu' }
+  { id: 'nohander', name: 'No-Hander', dur: 0.55, boost: 2.0, tier: 1, swipe: 'Swipe ↘', seq: ['dr'] },
+  { id: 'tabletop', name: 'Tabletop', dur: 0.6, boost: 2.2, tier: 1, swipe: 'Tap', seq: ['tap'] },
+  { id: 'superman', name: 'Superman', dur: 0.8, boost: 3.2, tier: 2, swipe: 'Swipe ↙', seq: ['dl'] },
+  { id: 'spin360', name: '360', dur: 0.85, boost: 3.6, tier: 2, swipe: 'Swipe ←', seq: ['l'] },
+  { id: 'tailwhip', name: 'Tailwhip', dur: 0.8, boost: 4.0, tier: 3, swipe: 'Swipe →', seq: ['r'] },
+  { id: 'backflip', name: 'Backflip', dur: 1.0, boost: 5.0, tier: 3, swipe: 'Swipe ↑', seq: ['u'] },
+  { id: 'frontflip', name: 'Frontflip', dur: 1.05, boost: 5.5, tier: 4, swipe: 'Swipe ↓', seq: ['d'] },
+  { id: 'flipwhip', name: 'Flip Whip', dur: 1.2, boost: 6.5, tier: 5, swipe: 'Swipe ↑ then →', seq: ['u', 'r'] },
+  { id: 'cork720', name: 'Cork 720', dur: 1.3, boost: 7.5, tier: 6, swipe: 'Swipe ← then ↑', seq: ['l', 'u'] },
+  { id: 'double', name: 'Double Backflip', dur: 1.6, boost: 10, tier: 7, swipe: 'Swipe ↑ then ↑ again', seq: ['u', 'u'] }
 ];
 export const SURF_TRICKS = [
   { id: 'air', name: 'Straight Air', dur: 0.5, style: 1, tier: 1 },

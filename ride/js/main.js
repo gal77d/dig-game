@@ -29,7 +29,7 @@ function loadSave() {
   try { save = JSON.parse(localStorage.getItem('sendit') || 'null'); } catch (e) { save = null; }
   if (!save) {
     const parts = starterParts();
-    save = { coins: 0, parts, eq: { bike: {}, board: {} }, tricks: { bike: ['nohander', 'tabletop'], surf: ['air', 'grab'] }, eqTricks: { bike: ['nohander', 'tabletop'], surf: ['air', 'grab'] }, beaten: {}, wins: 0 };
+    save = { coins: 0, parts, eq: { bike: {}, board: {} }, tricks: { bike: ['nohander'], surf: [] }, eqTricks: { bike: ['nohander'], surf: [] }, beaten: {}, wins: 0 };
     for (const p of parts) save.eq[p.kind][p.slot] = p.id;
   }
   if (TEST && !save.testFilled) {   // the test game: lots of parts and every trick
@@ -162,7 +162,7 @@ function openBoss(b) {
     ? `Downhill race. Beat its ghost to the finish line. Ghost power: <b>${Math.round(b.power)}</b> · your bike speed: <b>${Math.round(statsOf(save, 'bike').speed)}</b>`
     : `Surf contest. Its air: <b>${b.air.toFixed(2)} m</b>. Your board can reach about <b>${(1.4 + statsOf(save, 'board').air * 0.075 + statsOf(save, 'board').speed * 0.012).toFixed(2)} m</b>`;
   box.innerHTML = `<h2>${b.kind === 'bike' ? '🚵' : '🏄'} ${b.name}</h2><p style="color:${TIERS[b.tier].color};font-weight:800">${TIERS[b.tier].name} boss · tier ${b.tier}</p><p>${what}</p>
-    <p>Win: a ${b.kind === 'bike' ? 'bike' : 'board'} part, coins${b.tier >= 2 ? ' and maybe a new trick' : ''}.</p>
+    <p>Win: a bike part, coins${b.tier >= 2 ? ' and maybe a new trick' : ''}. <b>Only one try</b> – if you lose, it rides away.</p>
     ${near ? `<button class="btn go" id="cGo">${b.kind === 'bike' ? 'Race!' : 'Paddle out!'}</button>` : `<p style="margin-top:12px;font-weight:800">${Math.round(d)} m away – walk closer (${NEAR} m) to challenge it.</p>`}
     <button class="btn" id="cClose">Close</button>`;
   $('card').style.display = 'flex';
@@ -176,8 +176,7 @@ async function play(b) {
   const q = document.createElement('button'); q.className = 'quitBtn'; q.textContent = 'Quit'; q.onclick = () => game.quit(); game.ui.append(q);
   const res = await game.start();
   busy = false;
-  if (res.quit) return;
-  if (res.win) reward(b, res); else lost(b, res);
+  if (res.win) reward(b, res); else { save.beaten[b.id] = true; if (b.id === 'first') save.firstDone = true; persist(); scan(true); lost(b, res); }
 }
 function reward(b, res) {
   const r = Math.random;
@@ -211,11 +210,11 @@ function reward(b, res) {
 function lost(b, res) {
   const box = $('reward').querySelector('.cBox');
   box.innerHTML = `<h2>😤 ${b.name} won</h2>
-    <p style="color:#c8d0d8;margin-top:8px">${b.kind === 'bike' ? (res.time ? `${res.time.toFixed(1)} s vs ghost ${res.ghost.toFixed(1)} s` : 'The ghost reached the finish first.') + '<br>Tip: land tricks for speed boosts, avoid the rocks, and put faster parts on your bike.' : `${res.best.toFixed(2)} m vs ${res.boss.toFixed(2)} m<br>Tip: pump in the green, launch near the top of the wave, and use a better board.`}</p>
-    <button class="btn go" id="rwAgain">Try again</button><button class="btn" id="rwOk">Close</button>`;
+    <p style="color:#c8d0d8;margin-top:8px">${b.kind === 'bike' ? (res.time ? `${res.time.toFixed(1)} s vs ghost ${res.ghost.toFixed(1)} s` : 'The ghost reached the finish first.') + (res.quit ? '<br>You quit the race.' : '<br>Tip: swipe up on the right side right at the lip for big jumps, land tricks for speed, and avoid the rocks.') : `${res.best.toFixed(2)} m vs ${res.boss.toFixed(2)} m<br>Tip: pump in the green, launch near the top of the wave, and use a better board.`}</p>
+    <p style="color:#ffb27a;margin-top:10px;font-weight:700">The boss rode away – there is no second try. Find another one!</p>
+    <button class="btn go" id="rwOk">OK</button>`;
   $('reward').style.display = 'flex';
   $('rwOk').onclick = () => $('reward').style.display = 'none';
-  $('rwAgain').onclick = () => { $('reward').style.display = 'none'; play(b); };
 }
 
 // ---------- buttons ----------

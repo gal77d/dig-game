@@ -82,7 +82,16 @@ button{font:inherit;border:none;cursor:pointer;color:inherit}
 .rGuide span{position:absolute;transform:translate(-50%,-50%);padding:4px 9px;border-radius:10px;background:rgba(10,14,18,.55);font-size:12px;font-weight:800;white-space:nowrap}
 .rGuide span.lock{opacity:.45}
 .rGuide i{position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px;border-radius:50%;background:rgba(255,255,255,.85)}
-.rHint{position:absolute;left:0;right:0;bottom:16px;text-align:center;font-weight:800;font-size:15px;text-shadow:0 2px 8px #000;transition:opacity .6s;pointer-events:none}
+.rCombos{position:absolute;left:50%;top:-34px;transform:translateX(-50%);display:flex;gap:6px;white-space:nowrap}
+.rCombos b{padding:3px 8px;border-radius:9px;background:rgba(255,212,90,.25);font-size:11px}
+.rCombos b.lock{opacity:.45}
+.rJump{position:absolute;right:7%;top:50%;width:110px;height:110px;transform:translateY(-50%);opacity:0;transition:opacity .15s;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.rJump.on{opacity:1}
+.rJump i{position:absolute;inset:0;border-radius:50%;border:4px solid #ffd45a;transition:transform .05s linear}
+.rJump.now i{border-color:#7ee35a;box-shadow:0 0 24px #7ee35a}
+.rJump span{font-size:40px;font-weight:900;line-height:1}
+.rJump b{font-size:12px;font-weight:900}
+.rHint{position:absolute;left:0;right:0;bottom:16px;text-align:center;font-weight:800;font-size:13px;padding:0 20px;text-shadow:0 2px 8px #000;transition:opacity .6s;pointer-events:none}
 .rTrick{position:absolute;left:0;right:0;top:28%;text-align:center;font-size:30px;font-weight:900;text-shadow:0 3px 14px rgba(0,0,0,.7);opacity:0;pointer-events:none}
 .rTrick.show{animation:pop 1.3s ease-out}
 @keyframes pop{0%{opacity:0;transform:scale(.6)}15%{opacity:1;transform:scale(1.1)}70%{opacity:1;transform:scale(1)}100%{opacity:0;transform:translateY(-30px)}}
