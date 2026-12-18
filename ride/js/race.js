@@ -1,0 +1,499 @@
+import * as THREE from 'three';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { buildBike, BIKE_DIMS } from './bikemodel.js';
+import { makeRider } from './rider.js';
+import { rng, BIKE_TRICKS, trickById } from './parts.js';
+import { sfx } from './sound.js';
+
+// =====================================================================
+// Downhill race against the boss's ghost.
+// A mountain track with jumps, berms and rock gardens. You steer left and
+// right, pedal on the flat parts and do tricks in the air. A clean landing
+// after a trick gives a speed boost; landing in the middle of a trick
+// makes you crash. Reach the finish before the ghost to win.
+// =====================================================================
+
+const G = 9.81, HALF_W = 2.6;
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+function canvasTex(w, h, draw, rep) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  if (rep) t.repeat.set(rep[0], rep[1]); return t;
+}
+function noiseFill(g, w, h, base, spread, n, size) {
+  g.fillStyle = base; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < n; i++) { const l = Math.random(); g.fillStyle = `rgba(${spread.map(c => (c * (0.7 + l * 0.6)) | 0).join(',')},${0.15 + Math.random() * 0.35})`; const s = size * (0.3 + Math.random()); g.fillRect(Math.random() * w, Math.random() * h, s, s); }
+}
+
+// ---------- the track ----------
+function makeTrack(seed, tier) {
+  const r = rng(seed);
+  const pts = [new THREE.Vector3(0, 0, 30), new THREE.Vector3(0, 0, 0)];
+  let x = 0, y = 0, z = 0;
+  const n = 10;
+  for (let i = 0; i < n; i++) { z -= 62 + r() * 20; x += (r() - 0.5) * 52; y -= 10 + r() * 9; pts.push(new THREE.Vector3(x, y, z)); }
+  pts.push(new THREE.Vector3(x, y - 2, z - 40));
+  const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.4);
+  const len = curve.getLength(), STEP = 0.5, N = Math.floor(len / STEP);
+  const S = [];
+  for (let i = 0; i <= N; i++) {
+    const u = i / N, p = curve.getPointAt(u), t = curve.getTangentAt(u);
+    const flat = new THREE.Vector3(t.x, 0, t.z).normalize();
+    S.push({ p, t, flat, right: new THREE.Vector3(-flat.z, 0, flat.x) });
+  }
+  // curvature -> berms (banked turns)
+  for (let i = 0; i <= N; i++) {
+    const a = S[Math.max(0, i - 8)].flat, b = S[Math.min(N, i + 8)].flat;
+    const turn = Math.atan2(a.x * b.z - a.z * b.x, a.x * b.x + a.z * b.z);   // + = turning right
+    S[i].bank = Math.max(-0.42, Math.min(0.42, turn * 1.6));
+  }
+  // features: jumps and rock gardens
+  const feats = [];
+  let s = 70;
+  const jumpH = 1.0 + tier * 0.07;
+  while (s < len - 70) {
+    if (r() < 0.72) { const h = jumpH * (0.8 + r() * 0.5), gap = 5 + h * 3.4 + r() * 3; feats.push({ type: 'jump', s0: s, h, gap, land: 9 }); s += 12 + gap + 9 + 20 + r() * 30; }
+    else { const lane = r() < 0.5 ? -1 : 1; feats.push({ type: 'rocks', s0: s, len: 10, lane }); s += 35 + r() * 25; }
+  }
+  // height of the track surface at distance s (base line + jump shapes)
+  const baseY = s => { const i = Math.max(0, Math.min(N - 1, Math.floor(s / STEP))), k = s / STEP - i; return S[i].p.y * (1 - k) + S[Math.min(N, i + 1)].p.y * k; };
+  const featY = s => {
+    let y = 0;
+    for (const f of feats) {
+      if (f.type !== 'jump') continue;
+      const a = f.s0 - 7;
+      if (s > a && s <= f.s0) y += f.h * Math.pow((s - a) / 7, 1.6);                        // kicker
+      else if (s > f.s0 && s < f.s0 + f.gap) { const k = (s - f.s0) / f.gap; y += f.h * (1 - smooth(0, 0.12, k)) - 0.5 * Math.sin(Math.PI * k) * smooth(0, 0.2, k) * smooth(1, 0.8, k); }   // the gap
+      else if (s >= f.s0 + f.gap && s < f.s0 + f.gap + f.land) { const k = (s - f.s0 - f.gap) / f.land; y += f.h * 0.92 * (1 - smooth(0, 1, k)); }     // landing
+    }
+    return y;
+  };
+  const surfY = s => baseY(s) + featY(s);
+  return { S, N, STEP, len, feats, baseY, surfY, at: s => S[Math.max(0, Math.min(N, Math.round(s / STEP)))] };
+}
+
+export class Race {
+  constructor({ boss, bikeParts, bikeStats, tricks, onEnd, quality = 1 }) {
+    this.boss = boss; this.parts = bikeParts; this.st = bikeStats; this.trickIds = tricks; this.onEnd = onEnd;
+    this.ui = document.createElement('div'); this.ui.id = 'race';
+    this.ui.innerHTML = `
+      <canvas></canvas>
+      <div class="rTop glass"><div class="rBar"><i class="rMe"></i><i class="rGhost"></i></div><div class="rInfo"><b class="rGap">–</b><span class="rSpd">0 km/h</span></div></div>
+      <div class="rTrick"></div>
+      <div class="rCount"></div>
+      <div class="rCtl">
+        <div class="rSteer"><button data-k="left">◀</button><button data-k="right">▶</button></div>
+        <div class="rRight"><div class="rTricks"></div><button class="rPedal" data-k="pedal">PEDAL</button></div>
+      </div>
+      <div class="rEnd" style="display:none"></div>`;
+    document.body.append(this.ui);
+    this.keys = {};
+    this.ui.querySelectorAll('[data-k]').forEach(b => {
+      const k = b.dataset.k;
+      const on = e => { e.preventDefault(); this.keys[k] = true; b.classList.add('on'); }, off = e => { e.preventDefault(); this.keys[k] = false; b.classList.remove('on'); };
+      b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('pointerleave', off);
+    });
+    const tb = this.ui.querySelector('.rTricks');
+    this.trickIds.slice(0, 4).forEach(id => {
+      const t = trickById('bike', id); if (!t) return;
+      const b = document.createElement('button'); b.textContent = t.name; b.className = 'rTrickBtn';
+      b.addEventListener('pointerdown', e => { e.preventDefault(); this.doTrick(t); });
+      tb.append(b);
+    });
+    this.build();
+  }
+
+  build() {
+    const canvas = this.ui.querySelector('canvas');
+    const R = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    R.setPixelRatio(Math.min(2, devicePixelRatio)); R.setSize(innerWidth, innerHeight);
+    R.outputColorSpace = THREE.SRGBColorSpace; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.0;
+    R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
+    const scene = this.scene = new THREE.Scene();
+    const sky = canvasTex(4, 256, (g) => { const gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#4b7fc0'); gr.addColorStop(0.6, '#a9c9e6'); gr.addColorStop(1, '#e9dcc4'); g.fillStyle = gr; g.fillRect(0, 0, 4, 256); });
+    sky.wrapS = sky.wrapT = THREE.ClampToEdgeWrapping; scene.background = sky;
+    scene.fog = new THREE.Fog(0xc9d6df, 50, 300);
+    const pmrem = new THREE.PMREMGenerator(R);
+    new RGBELoader().load(new URL('../../lib/env.hdr', import.meta.url).href, t => { scene.environment = pmrem.fromEquirectangular(t).texture; t.dispose(); });
+    scene.environmentIntensity = 0.6;
+    this.cam = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 600);
+    scene.add(new THREE.HemisphereLight(0xdfeaf5, 0x4a5a32, 1.1));
+    const sun = this.sun = new THREE.DirectionalLight(0xfff0d8, 2.6);
+    sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 80 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+    scene.add(sun, sun.target);
+
+    const T = this.track = makeTrack(this.boss.seed, this.boss.tier);
+    const r = rng(this.boss.seed + 7);
+    // ---- ground: the dirt track and the grassy hillside around it ----
+    const dirt = canvasTex(256, 512, (g, w, h) => {
+      noiseFill(g, w, h, '#6e5236', [120, 92, 62], 9000, 3);
+      for (let k = 0; k < 2; k++) { g.strokeStyle = 'rgba(60,40,25,.35)'; g.lineWidth = 9; g.beginPath(); for (let y = 0; y <= h; y += 16) g.lineTo(w * (0.38 + k * 0.24) + Math.sin(y * 0.05 + k) * 6, y); g.stroke(); }
+      for (let i = 0; i < 260; i++) { const l = 90 + Math.random() * 70 | 0; g.fillStyle = `rgba(${l},${l * 0.85 | 0},${l * 0.7 | 0},.85)`; g.beginPath(); g.ellipse(Math.random() * w, Math.random() * h, 0.6 + Math.random() * 1.8, 0.5 + Math.random() * 1.2, Math.random() * 3, 0, 7); g.fill(); }
+    }, [1, 1]);
+    const grass = canvasTex(256, 256, (g, w, h) => { noiseFill(g, w, h, '#4f6d2f', [90, 125, 55], 7000, 4); for (let i = 0; i < 600; i++) { g.strokeStyle = `rgba(${60 + Math.random() * 60 | 0},${100 + Math.random() * 60 | 0},${30 + Math.random() * 30 | 0},.6)`; g.beginPath(); const x = Math.random() * w, y = Math.random() * h; g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 3, y - 4 - Math.random() * 5); g.stroke(); } }, [1, 1]);
+    const cols = [-320, -160, -70, -40, -22, -12, -6, -HALF_W - 0.6, -HALF_W, HALF_W, HALF_W + 0.6, 6, 12, 22, 40, 70, 160, 320];
+    const pos = [], uv = [], idxTrack = [], idxGrass = [], colors = [];
+    const step = 2;   // every 1 m
+    const rows = Math.floor(T.N / step);
+    for (let i = 0; i <= rows; i++) {
+      const sm = T.S[i * step], s = i * step * T.STEP, ty = T.surfY(s);
+      for (let c = 0; c < cols.length; c++) {
+        const o = cols[c], a = Math.abs(o);
+        let y = ty + Math.sin(sm.bank) * o * (a <= HALF_W + 0.6 ? 1 : 0.6);
+        if (a > HALF_W + 0.6) y = T.baseY(s) + Math.sin(sm.bank) * Math.sign(o) * (HALF_W + 0.6) + (a - HALF_W) * (0.18 + 0.25 * Math.sin(s * 0.013 + o * 0.07) ** 2) + Math.sin(s * 0.05 + o * 0.3) * 0.6 * Math.min(1, a / 20) + Math.max(0, a - 70) * 0.12;
+        if (a > HALF_W && a <= HALF_W + 0.6) y = ty + Math.sin(sm.bank) * o - 0.12;
+        const p = sm.p.clone().add(sm.right.clone().multiplyScalar(o)); p.y = y;
+        pos.push(p.x, p.y, p.z); uv.push((o + 320) / 8, s / 8);
+        const tint = a <= HALF_W ? 1 : 0.85 + Math.random() * 0.25; colors.push(tint, tint, tint);
+      }
+      if (i < rows) for (let c = 0; c < cols.length - 1; c++) {
+        const a = i * cols.length + c, b = a + 1, d = a + cols.length, e = d + 1;
+        const list = (cols[c] >= -HALF_W && cols[c + 1] <= HALF_W) ? idxTrack : idxGrass;
+        list.push(a, b, d, b, e, d);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    const gTrack = geo.clone(); gTrack.setIndex(idxTrack); gTrack.computeVertexNormals();
+    const gGrass = geo.clone(); gGrass.setIndex(idxGrass); gGrass.computeVertexNormals();
+    dirt.repeat.set(1.2, 1.4); grass.repeat.set(1, 1);
+    const trackMesh = new THREE.Mesh(gTrack, new THREE.MeshStandardMaterial({ map: dirt, roughness: 0.95 })); trackMesh.receiveShadow = true;
+    const grassMesh = new THREE.Mesh(gGrass, new THREE.MeshStandardMaterial({ map: grass, roughness: 1, vertexColors: true })); grassMesh.receiveShadow = true;
+    scene.add(trackMesh, grassMesh);
+    // ---- trees, rocks, tape, start and finish gates ----
+    const trunkM = new THREE.MeshStandardMaterial({ color: 0x4a3423, roughness: 1 }), needleM = new THREE.MeshStandardMaterial({ color: 0x2c4a26, roughness: 0.9, flatShading: true });
+    const NT = Math.floor(T.len / 3.2);
+    const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.2, 3, 6), trunkM, NT);
+    const crowns = [0, 1, 2].map(k => new THREE.InstancedMesh(new THREE.ConeGeometry(1.6 - k * 0.42, 2.4 - k * 0.3, 8), needleM, NT));
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+    let ti = 0;
+    for (let k = 0; k < NT; k++) {
+      const s = r() * T.len, sm = T.at(s), side = r() < 0.5 ? -1 : 1, o = side * (7 + Math.pow(r(), 0.7) * 55);
+      const p = sm.p.clone().add(sm.right.clone().multiplyScalar(o));
+      p.y = T.baseY(s) + Math.sin(sm.bank) * side * (HALF_W + 0.6) + (Math.abs(o) - HALF_W) * 0.25 + Math.sin(s * 0.05 + o * 0.3) * 0.6 * Math.min(1, Math.abs(o) / 20) - 0.2;
+      const h = 0.8 + r() * 0.7;
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6); sc.set(h, h * (0.9 + r() * 0.3), h);
+      m4.compose(p.clone().add(new THREE.Vector3(0, 1.5 * h, 0)), q, sc); trunks.setMatrixAt(ti, m4);
+      crowns.forEach((cm, j) => { m4.compose(p.clone().add(new THREE.Vector3(0, (2.6 + j * 1.2) * h, 0)), q, sc); cm.setMatrixAt(ti, m4); });
+      ti++;
+    }
+    [trunks, ...crowns].forEach(m => { m.castShadow = true; m.receiveShadow = true; scene.add(m); });
+    const rockM = new THREE.MeshStandardMaterial({ color: 0x8a8378, roughness: 0.9, flatShading: true });
+    const rockG = new THREE.IcosahedronGeometry(0.5, 0);
+    this.rockZones = [];
+    for (const f of T.feats) {
+      if (f.type === 'rocks') {
+        for (let k = 0; k < 14; k++) {
+          const s = f.s0 + r() * f.len, sm = T.at(s), o = f.lane * (0.4 + r() * 2.0);
+          const rk = new THREE.Mesh(rockG, rockM); const sz = 0.25 + r() * 0.35; rk.scale.set(sz * 1.3, sz, sz);
+          rk.position.copy(sm.p).add(sm.right.clone().multiplyScalar(o)); rk.position.y = T.surfY(s) + Math.sin(sm.bank) * o + sz * 0.3; rk.rotation.set(r() * 3, r() * 3, 0);
+          rk.castShadow = rk.receiveShadow = true; scene.add(rk);
+        }
+        this.rockZones.push(f);
+      }
+    }
+    const postM = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.6 });
+    // wooden lips and flags on the jumps
+    const woodM = new THREE.MeshStandardMaterial({ color: 0x9a6b3f, roughness: 0.8 }), flagM = new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.6, side: THREE.DoubleSide });
+    for (const f of T.feats) {
+      if (f.type !== 'jump') continue;
+      for (let k = 0; k < 6; k++) {
+        const s0 = f.s0 - 2.6 + k * 0.45, sm = T.at(s0), y0 = T.surfY(s0), y1 = T.surfY(s0 + 0.45);
+        const plank = new THREE.Mesh(new THREE.BoxGeometry(2 * HALF_W - 0.6, 0.05, 0.42), woodM);
+        plank.position.copy(sm.p); plank.position.y = (y0 + y1) / 2 + 0.03;
+        plank.rotation.set(0, Math.atan2(sm.flat.x, sm.flat.z), 0); plank.rotateX(-Math.atan2(y1 - y0, 0.45));
+        plank.castShadow = plank.receiveShadow = true; scene.add(plank);
+      }
+      const sm = T.at(f.s0);
+      [-1, 1].forEach(sd => {
+        const p = sm.p.clone().add(sm.right.clone().multiplyScalar(sd * (HALF_W + 0.3))); p.y = T.surfY(f.s0);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.8, 5), postM); pole.position.copy(p).add(new THREE.Vector3(0, 0.9, 0)); scene.add(pole);
+        const fl = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.32), flagM); fl.position.copy(p).add(new THREE.Vector3(0, 1.6, 0)).add(sm.flat.clone().multiplyScalar(-0.25)); fl.rotation.y = Math.atan2(sm.flat.x, sm.flat.z) + Math.PI / 2; scene.add(fl);
+      });
+    }
+    // course tape posts every 10 m
+    const tapeM = new THREE.MeshStandardMaterial({ color: 0xff5a1f, roughness: 0.6, side: THREE.DoubleSide });
+    const NP = Math.floor(T.len / 10);
+    const posts = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.025, 0.025, 1.1, 5), postM, NP * 2);
+    let pi = 0;
+    const tapeL = [], tapeR = [];
+    for (let k = 0; k < NP; k++) {
+      const s = k * 10, sm = T.at(s);
+      [-1, 1].forEach(sd => {
+        const o = sd * (HALF_W + 1.4), p = sm.p.clone().add(sm.right.clone().multiplyScalar(o)); p.y = T.surfY(s) + Math.sin(sm.bank) * o * 0.8 + 0.4;
+        m4.compose(p, new THREE.Quaternion(), new THREE.Vector3(1, 1, 1)); posts.setMatrixAt(pi++, m4);
+        (sd < 0 ? tapeL : tapeR).push(p.clone().add(new THREE.Vector3(0, 0.45, 0)));
+      });
+    }
+    posts.castShadow = true; scene.add(posts);
+    [tapeL, tapeR].forEach(list => { if (list.length > 2) scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(list), list.length * 3, 0.012, 3), tapeM)); });
+    const gate = (s, label, color) => {
+      const sm = T.at(s), g = new THREE.Group();
+      const m = new THREE.MeshStandardMaterial({ color, roughness: 0.5 });
+      [-1, 1].forEach(sd => { const p = new THREE.Mesh(new THREE.BoxGeometry(0.25, 4, 0.25), m); p.position.set(sd * (HALF_W + 0.5), 2, 0); g.add(p); });
+      const c = document.createElement('canvas'); c.width = 512; c.height = 96; const cg = c.getContext('2d'); cg.fillStyle = color; cg.fillRect(0, 0, 512, 96); cg.fillStyle = '#fff'; cg.font = '900 58px system-ui'; cg.textAlign = 'center'; cg.fillText(label, 256, 68);
+      const ban = new THREE.Mesh(new THREE.BoxGeometry(2 * HALF_W + 1.25, 0.8, 0.1), [m, m, m, m, new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(c) }), new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(c) })]); ban.position.y = 3.8; g.add(ban);
+      g.position.copy(sm.p); g.position.y = T.surfY(s); g.rotation.y = Math.atan2(sm.flat.x, sm.flat.z);
+      g.traverse(o => { if (o.isMesh) o.castShadow = true; }); scene.add(g);
+    };
+    gate(8, 'START', '#1f7ae0'); gate(T.len - 30, 'FINISH', '#d9372a');
+    // distant mountains
+    const mtM = new THREE.MeshStandardMaterial({ color: 0x6c7f8c, roughness: 1, flatShading: true });
+    for (let k = 0; k < 14; k++) { const m = new THREE.Mesh(new THREE.ConeGeometry(60 + r() * 60, 70 + r() * 80, 6), mtM); const a = r() * 6.28; m.position.set(Math.cos(a) * 420, T.S[Math.floor(T.N / 2)].p.y + 10 + r() * 40, -T.len / 2 + Math.sin(a) * 420); scene.add(m); }
+
+    // ---- you and the ghost ----
+    const mk = ghost => {
+      const g = new THREE.Group(), tg = new THREE.Group(); g.add(tg);
+      const bike = buildBike(this.parts, ghost); tg.add(bike.group);
+      const rider = makeRider('rider', ghost); tg.add(rider.root);
+      scene.add(g);
+      return { g, tg, bike, rider, s: 10, x: 0, y: 0, v: 0, vy: 0, air: false, pedal: 0, dist: 0, steer: 0, trickT: 0, trick: null, crash: 0, pitch: 0, compress: 0 };
+    };
+    this.me = mk(false); this.ghost = mk(true);
+    this.ghost.x = 0.9; this.me.x = -0.9;
+    // dust
+    this.dust = [];
+    const dc = document.createElement('canvas'); dc.width = dc.height = 64; const dg = dc.getContext('2d'); const gr = dg.createRadialGradient(32, 32, 2, 32, 32, 30); gr.addColorStop(0, 'rgba(150,120,90,.55)'); gr.addColorStop(1, 'rgba(150,120,90,0)'); dg.fillStyle = gr; dg.fillRect(0, 0, 64, 64);
+    this.dustTex = new THREE.CanvasTexture(dc);
+
+    this.simulateGhost();
+    window.__race = this;
+    this.onResize = () => { R.setSize(innerWidth, innerHeight); this.cam.aspect = innerWidth / innerHeight; this.cam.updateProjectionMatrix(); };
+    addEventListener('resize', this.onResize);
+  }
+
+  // ---------- physics shared by you and the ghost ----------
+  params(power) {
+    // power 0..100 -> top speed, pedal force, air, grip
+    return { top: 9 + power * 0.09, pedal: 2.0 + power * 0.025, drag: 0.0042 - power * 0.000012, airK: 1 + power * 0.004, grip: 0.4 + power * 0.006 };
+  }
+  stepRider(R, P, dt, input) {
+    const T = this.track;
+    if (R.done) return;
+    if (R.crash > 0) {
+      R.crash -= dt; R.v = Math.max(0, R.v - 9 * dt); R.s += R.v * dt;
+      if (R.crash <= 0) { R.v = Math.max(R.v, 4); R.air = false; }
+      R.y = T.surfY(R.s) + Math.sin(T.at(R.s).bank) * R.x;
+      return;
+    }
+    // steering
+    if (input.left) R.x -= 2.4 * dt; if (input.right) R.x += 2.4 * dt;
+    R.steer += ((input.left ? -0.35 : input.right ? 0.35 : 0) - R.steer) * Math.min(1, dt * 8);
+    R.x = Math.max(-HALF_W + 0.4, Math.min(HALF_W - 0.4, R.x));
+    const sm = T.at(R.s);
+    if (!R.air) {
+      const ds = 0.5, slope = (T.surfY(R.s + ds) - T.surfY(R.s - ds)) / (2 * ds);
+      let a = -G * slope / Math.sqrt(1 + slope * slope);
+      a -= P.drag * R.v * R.v + 0.3;
+      if (input.pedal && R.v < P.top) { a += P.pedal; R.pedal += dt * (3 + R.v * 0.25); }
+      if (R.v > P.top) a -= (R.v - P.top) * 0.35;
+      // rocks slow you down unless you have good grip
+      for (const z of this.rockZones) if (R.s > z.s0 && R.s < z.s0 + z.len && Math.sign(R.x) === z.lane && Math.abs(R.x) > 0.3) { a -= (8 - P.grip * 6) * (R.v / 10); R.shake = 0.6; }
+      // berms: too fast in a turn and you drift wide
+      R.x += Math.sign(sm.bank) * Math.max(0, Math.abs(sm.bank) * R.v - P.grip * 9) * 0.04 * dt;
+      R.v = Math.max(0, R.v + a * dt);
+      const ns = R.s + R.v * dt;
+      // launch off a kicker lip
+      for (const f of T.feats) if (f.type === 'jump' && R.s < f.s0 && ns >= f.s0) {
+        const ang = Math.atan2(T.surfY(f.s0) - T.surfY(f.s0 - 1.2), 1.2);
+        R.air = true; R.vy = R.v * Math.sin(ang) * P.airK + 1.8; R.v = R.v * Math.cos(ang); R.y = T.surfY(f.s0); R.airT = 0; R.trick = null; R.trickT = 0; R.tricksDone = [];
+        if (R === this.me) sfx('whoosh');
+      }
+      R.s = ns;
+      if (!R.air) R.y = T.surfY(R.s) + Math.sin(sm.bank) * R.x;
+      R.compress *= Math.pow(0.02, dt);
+    } else {
+      R.airT += dt; R.vy -= G * dt; R.s += R.v * dt; R.y += R.vy * dt;
+      if (R.trick) { R.trickT += dt; if (R.trickT >= R.trick.dur) { R.tricksDone.push(R.trick); R.trick = null; R.trickT = 0; if (R === this.me) this.popup('✔ ' + R.tricksDone[R.tricksDone.length - 1].name, '#7ee35a'); } }
+      const ground = T.surfY(R.s) + Math.sin(T.at(R.s).bank) * R.x;
+      if (R.y <= ground && R.vy < 0) {
+        R.air = false; R.y = ground;
+        if (R.trick && R.trickT < R.trick.dur * 0.82) {          // still mid-trick: crash
+          R.crash = 1.6; R.trick = null; R.v *= 0.35;
+          if (R === this.me) { this.popup('💥 CRASH', '#ff5a4a'); sfx('crash'); }
+        } else {
+          if (R.trick) { R.tricksDone.push(R.trick); R.trick = null; }
+          const boost = R.tricksDone.reduce((a, t) => a + t.boost, 0);
+          R.v += boost * 0.55; R.compress = 1;
+          if (R === this.me) { sfx('land'); if (boost) this.popup(`🚀 +${Math.round(boost * 0.55 * 3.6)} km/h`, '#ffd45a'); }
+        }
+      }
+    }
+    R.dist += R.v * dt;
+    if (R.s >= T.len - 30) { R.done = true; R.time = this.t; }
+  }
+
+  // the ghost's whole run is worked out before the race starts
+  simulateGhost() {
+    const P = this.params(this.boss.power), R = { ...this.ghost, s: 10, x: 0.9, v: 0, pedal: 0, dist: 0, crash: 0, compress: 0, tricksDone: [] };
+    const r = rng(this.boss.seed + 3), tricks = BIKE_TRICKS.filter(t => t.tier <= Math.max(1, this.boss.tier - 1));
+    const tl = []; let t = 0; const dt = 1 / 60;
+    this.t = 0;
+    while (!R.done && t < 400) {
+      const wasAir = R.air;
+      this.stepRider(R, P, dt, { pedal: true });
+      if (R.air && !wasAir) {   // pick a trick the ghost can finish in this jump
+        const fit = tricks.filter(x => x.dur < 0.7 * (2 * R.vy / G)); if (fit.length) { R.trick = fit[Math.floor(r() * fit.length)]; R.trickT = 0; }
+      }
+      t += dt; this.t = t;
+      tl.push({ s: R.s, y: R.y, x: R.x, air: R.air, trick: R.trick && R.trick.id, tt: R.trickT, pedal: R.pedal, v: R.v, dist: R.dist });
+    }
+    this.ghostTL = tl; this.ghostTime = t; this.t = 0;
+    this.ghostRider = R;
+  }
+
+  doTrick(t) {
+    const R = this.me;
+    if (!R.air || R.trick || R.crash > 0 || this.state !== 'race') return;
+    R.trick = t; R.trickT = 0; sfx('trick');
+    this.popup(t.name, '#fff');
+  }
+  popup(text, color) {
+    const el = this.ui.querySelector('.rTrick'); el.textContent = text; el.style.color = color; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+  }
+
+  // put a rider (and its bike) in the world
+  place(R, dt, trickId, trickT, trickDur) {
+    const T = this.track, sm = T.at(R.s);
+    const pos = sm.p.clone().add(sm.right.clone().multiplyScalar(R.x)); pos.y = R.y;
+    R.g.position.copy(pos);
+    const yaw = Math.atan2(sm.flat.x, sm.flat.z);
+    const slope = R.air ? Math.atan2(R.vy || 0, Math.max(1, R.v)) * 0.6 : Math.atan2(T.surfY(R.s + 0.7) - T.surfY(R.s - 0.7), 1.4);
+    R.pitch += (slope - R.pitch) * Math.min(1, dt * 10);
+    const lean = (R.air ? 0 : sm.bank * 0.8) - R.steer * 0.5;
+    R.g.rotation.set(0, 0, 0); R.g.rotateY(yaw); R.g.rotateX(-R.pitch); R.g.rotateZ(-lean);
+    // tricks
+    const k = trickDur ? Math.min(1, trickT / trickDur) : 0, e = k * k * (3 - 2 * k);
+    R.tg.rotation.set(0, 0, 0); R.bike.group.rotation.set(0, 0, 0); R.bike.group.position.set(0, 0, 0);
+    let pose = 'ride';
+    if (trickId) {
+      if (trickId === 'spin360') R.tg.rotation.y = e * Math.PI * 2;
+      else if (trickId === 'backflip') R.tg.rotation.x = -e * Math.PI * 2;
+      else if (trickId === 'frontflip') R.tg.rotation.x = e * Math.PI * 2;
+      else if (trickId === 'double') R.tg.rotation.x = -e * Math.PI * 4;
+      else if (trickId === 'cork720') { R.tg.rotation.y = e * Math.PI * 4; R.tg.rotation.x = -Math.sin(e * Math.PI) * 0.9; }
+      else if (trickId === 'tailwhip' || trickId === 'flipwhip') { R.bike.group.rotation.y = e * Math.PI * 2; R.bike.group.position.z = 0; if (trickId === 'flipwhip') R.tg.rotation.x = -e * Math.PI * 2; pose = 'whip'; }
+      else if (trickId === 'tabletop') { const w = Math.sin(e * Math.PI); R.tg.rotation.z = w * 1.1; R.tg.rotation.y = w * 0.4; }
+      else if (trickId === 'superman') pose = 'superman';
+      else if (trickId === 'nohander') pose = 'nohander';
+      R.poseK = Math.sin(e * Math.PI);
+    } else R.poseK = 0;
+    // flip around the middle of the bike, not the wheels
+    if (R.tg.rotation.x || R.tg.rotation.z) { const c = new THREE.Vector3(0, 0.9, 0); R.tg.position.copy(c).sub(c.clone().applyEuler(R.tg.rotation)); } else R.tg.position.set(0, 0, 0);
+    if (R.crash > 0) { const c = 1.6 - R.crash; R.tg.rotation.z = Math.min(1.4, c * 2.5); R.tg.position.y = -Math.min(0.4, c * 0.6); }
+    R.g.updateMatrixWorld(true);
+    R.bike.update(R.dist, R.pedal, R.steer);
+    R.g.updateMatrixWorld(true);
+    this.poseRider(R, pose);
+  }
+  poseRider(R, pose) {
+    const b = R.bike, w = o => o.getWorldPosition(new THREE.Vector3()), q = R.tg.getWorldQuaternion(new THREE.Quaternion());
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q), fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(q), right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+    const bb = R.tg.localToWorld(BIKE_DIMS.BB.clone());
+    const crouch = 0.08 + (R.compress || 0) * 0.16 + (R.air ? 0.04 : 0);
+    let hips = bb.clone().add(up.clone().multiplyScalar(0.72 - crouch)).add(fwd.clone().multiplyScalar(0.0));
+    let chest = hips.clone().add(up.clone().multiplyScalar(0.34)).add(fwd.clone().multiplyScalar(0.44));
+    const gl = w(b.grips[0]), gr = w(b.grips[1]);
+    let handL = gl, handR = gr;
+    const pl = w(b.pedals[0]).add(up.clone().multiplyScalar(0.03)), pr = w(b.pedals[1]).add(up.clone().multiplyScalar(0.03));
+    let footL = pl, footR = pr;
+    const k = R.poseK || 0;
+    if (pose === 'nohander') { handL = gl.clone().lerp(hips.clone().add(right.clone().multiplyScalar(-0.75)).add(up.clone().multiplyScalar(0.75)), k); handR = gr.clone().lerp(hips.clone().add(right.clone().multiplyScalar(0.75)).add(up.clone().multiplyScalar(0.75)), k); chest.add(up.clone().multiplyScalar(0.1 * k)); }
+    if (pose === 'superman') { footL = pl.clone().lerp(hips.clone().add(fwd.clone().multiplyScalar(-1.0)).add(up.clone().multiplyScalar(0.25)).add(right.clone().multiplyScalar(-0.1)), k); footR = pr.clone().lerp(hips.clone().add(fwd.clone().multiplyScalar(-1.0)).add(up.clone().multiplyScalar(0.3)).add(right.clone().multiplyScalar(0.1)), k); hips.add(up.clone().multiplyScalar(0.28 * k)).add(fwd.clone().multiplyScalar(-0.2 * k)); chest = hips.clone().add(fwd.clone().multiplyScalar(0.5)).add(up.clone().multiplyScalar(0.25)); }
+    if (pose === 'whip') { footL = pl.clone().add(up.clone().multiplyScalar(0.35 * k)); footR = pr.clone().add(up.clone().multiplyScalar(0.35 * k)); }
+    R.rider.pose({
+      hips, chest, look: chest.clone().add(up.clone().multiplyScalar(1)).add(fwd.clone().multiplyScalar(0.55)),
+      handL, handR, footL, footR, grip: pose === 'nohander' ? 1 - k : 1,
+      kneePoleL: hips.clone().add(fwd.clone().multiplyScalar(1)).add(right.clone().multiplyScalar(-0.35)),
+      kneePoleR: hips.clone().add(fwd.clone().multiplyScalar(1)).add(right.clone().multiplyScalar(0.35)),
+      elbowPoleL: chest.clone().add(right.clone().multiplyScalar(-1)).add(fwd.clone().multiplyScalar(-0.4)).add(up.clone().multiplyScalar(-0.3)),
+      elbowPoleR: chest.clone().add(right.clone().multiplyScalar(1)).add(fwd.clone().multiplyScalar(-0.4)).add(up.clone().multiplyScalar(-0.3)),
+      toeL: footL.clone().add(fwd.clone().multiplyScalar(0.2)), toeR: footR.clone().add(fwd.clone().multiplyScalar(0.2))
+    });
+  }
+
+  start() {
+    return new Promise(res => {
+      this.resolve = res; this.state = 'count'; this.t = 0; this.countT = 3;
+      this.last = performance.now(); this.alive = true;
+      const loop = now => { if (!this.alive) return; const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now; this.frame(dt); requestAnimationFrame(loop); };
+      requestAnimationFrame(loop);
+    });
+  }
+  frame(dt) {
+    const me = this.me, gh = this.ghost, P = this.params(this.st.speed * 0.6 + this.st.susp * 0.2 + this.st.grip * 0.2);
+    P.airK = 1 + this.st.air * 0.006; P.grip = 0.4 + this.st.grip * 0.006;
+    const cnt = this.ui.querySelector('.rCount');
+    let slow = 1;
+    if (this.state === 'count') {
+      const before = Math.ceil(this.countT); this.countT -= dt; const n = Math.ceil(this.countT);
+      cnt.textContent = n > 0 ? n : 'GO!'; cnt.style.display = 'block';
+      if (n !== before) sfx(n > 0 ? 'beep' : 'go');
+      if (this.countT <= 0) { this.state = 'race'; setTimeout(() => cnt.style.display = 'none', 700); }
+    }
+    if (this.state === 'race' || this.state === 'done') {
+      if (me.air && me.trick) slow = 0.75;   // a little slow motion while you do a trick
+      const sdt = dt * slow;
+      this.t += sdt;
+      if (!me.done) this.stepRider(me, P, sdt, { left: this.keys.left, right: this.keys.right, pedal: this.keys.pedal || me.v < 3 });
+      // ghost replays its run
+      const i = Math.min(this.ghostTL.length - 1, Math.floor(this.t * 60)), f = this.ghostTL[i];
+      Object.assign(gh, { s: f.s, y: f.y, x: f.x, air: f.air, pedal: f.pedal, v: f.v, dist: f.dist, vy: 0 });
+      if (me.done && this.state === 'race') this.finish();
+      if (!me.done && this.t > this.ghostTime + 25) this.finish();
+    }
+    // place both riders
+    const gf = this.ghostTL[Math.min(this.ghostTL.length - 1, Math.floor(this.t * 60))];
+    const gt = gf.trick ? trickById('bike', gf.trick) : null;
+    this.place(gh, dt, gt && gt.id, gf.tt, gt && gt.dur);
+    this.place(me, dt, me.trick && me.trick.id, me.trickT, me.trick && me.trick.dur);
+    // dust behind your rear wheel
+    if (!me.air && me.v > 4 && Math.random() < 0.6) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dustTex, transparent: true, depthWrite: false }));
+      s.position.copy(me.bike.rear.getWorldPosition(new THREE.Vector3())).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, -0.2, 0)); s.scale.setScalar(0.6);
+      this.scene.add(s); this.dust.push({ s, life: 1.2 });
+    }
+    this.dust = this.dust.filter(d => { d.life -= dt; d.s.scale.multiplyScalar(1 + dt * 1.2); d.s.position.y += dt * 0.3; d.s.material.opacity = Math.max(0, d.life / 1.2) * 0.8; if (d.life <= 0) { this.scene.remove(d.s); d.s.material.dispose(); return false; } return true; });
+    // camera follows you
+    const T = this.track, sm = T.at(me.s);
+    const back = sm.flat.clone().multiplyScalar(-5.2), want = me.g.position.clone().add(back).add(new THREE.Vector3(0, 2.3 + (me.air ? 0.6 : 0), 0)).add(sm.right.clone().multiplyScalar(me.air && me.trick ? 2.2 : 0));
+    if (!this.camInit) { this.cam.position.copy(want); this.camInit = true; }
+    this.cam.position.lerp(want, Math.min(1, dt * 4));
+    const minY = T.surfY(Math.max(0, me.s - 5)) + 1.2; if (this.cam.position.y < minY) this.cam.position.y = minY;
+    const look = me.g.position.clone().add(sm.flat.clone().multiplyScalar(4)).add(new THREE.Vector3(0, 0.9, 0));
+    if (me.shake > 0) { look.x += (Math.random() - 0.5) * me.shake * 0.15; look.y += (Math.random() - 0.5) * me.shake * 0.15; me.shake -= dt * 2; }
+    this.cam.lookAt(look);
+    this.cam.fov += ((60 + Math.min(14, me.v * 0.5)) - this.cam.fov) * dt * 2; this.cam.updateProjectionMatrix();
+    this.sun.position.copy(me.g.position).add(new THREE.Vector3(18, 30, 10)); this.sun.target.position.copy(me.g.position);
+    // HUD
+    const L = T.len - 40;
+    this.ui.querySelector('.rMe').style.left = Math.min(100, (me.s - 10) / L * 100) + '%';
+    this.ui.querySelector('.rGhost').style.left = Math.min(100, (gh.s - 10) / L * 100) + '%';
+    this.ui.querySelector('.rSpd').textContent = Math.round(me.v * 3.6) + ' km/h';
+    const gap = this.gapSeconds();
+    const ge = this.ui.querySelector('.rGap'); ge.textContent = (gap > 0 ? '+' : '') + gap.toFixed(1) + 's'; ge.style.color = gap <= 0 ? '#7ee35a' : '#ff6a5a';
+    this.renderer.render(this.scene, this.cam);
+  }
+  // how many seconds behind (+) or ahead (-) of the ghost you are
+  gapSeconds() {
+    const me = this.me, tl = this.ghostTL;
+    let lo = 0, hi = tl.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (tl[m].s < me.s) lo = m + 1; else hi = m; }
+    return this.t - lo / 60;
+  }
+  finish() {
+    this.state = 'done';
+    const win = this.me.done && this.me.time < this.ghostTime;
+    sfx(win ? 'win' : 'lose');
+    setTimeout(() => this.end({ win, time: this.me.time || null, ghost: this.ghostTime }), 1800);
+  }
+  end(result) {
+    this.alive = false;
+    removeEventListener('resize', this.onResize);
+    this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+    this.renderer.dispose(); this.renderer.forceContextLoss();
+    this.ui.remove();
+    this.resolve(result);
+  }
+  quit() { this.end({ win: false, quit: true }); }
+}
