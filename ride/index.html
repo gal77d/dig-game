@@ -77,6 +77,12 @@ button{font:inherit;border:none;cursor:pointer;color:inherit}
 .rMe{background:#ff7a3a}.rGhost{background:#7fd8ff;opacity:.8}
 .rInfo{display:flex;justify-content:space-between;margin-top:8px;font-weight:800}
 .rGap{font-size:18px}
+.rGuide{position:absolute;left:50%;top:54%;width:320px;height:230px;transform:translate(-50%,-50%);opacity:0;transition:opacity .2s;pointer-events:none}
+.rGuide.on{opacity:1}
+.rGuide span{position:absolute;transform:translate(-50%,-50%);padding:4px 9px;border-radius:10px;background:rgba(10,14,18,.55);font-size:12px;font-weight:800;white-space:nowrap}
+.rGuide span.lock{opacity:.45}
+.rGuide i{position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px;border-radius:50%;background:rgba(255,255,255,.85)}
+.rHint{position:absolute;left:0;right:0;bottom:16px;text-align:center;font-weight:800;font-size:15px;text-shadow:0 2px 8px #000;transition:opacity .6s;pointer-events:none}
 .rTrick{position:absolute;left:0;right:0;top:28%;text-align:center;font-size:30px;font-weight:900;text-shadow:0 3px 14px rgba(0,0,0,.7);opacity:0;pointer-events:none}
 .rTrick.show{animation:pop 1.3s ease-out}
 @keyframes pop{0%{opacity:0;transform:scale(.6)}15%{opacity:1;transform:scale(1.1)}70%{opacity:1;transform:scale(1)}100%{opacity:0;transform:translateY(-30px)}}
@@ -169,7 +175,7 @@ button{font:inherit;border:none;cursor:pointer;color:inherit}
 <div id="toast"></div>
 <div id="start"><div class="cBox glass">
   <h1>SEND <span>IT</span></h1>
-  <p>Bosses wait around you on the real map. Walk to one and beat it: a <b>downhill race</b> against a ghost rider or a <b>surf contest</b> for the highest air. Win parts and tricks, and build a better bike and board in the garage.</p>
+  <p>Downhill bosses wait around you on the real map. Walk to one and race its ghost down the mountain. Swipe in the air for tricks – a clean landing gives you speed. Win parts and tricks and build a better bike in the garage.</p>
   <button class="btn go" id="playBtn">Let's ride</button>
 </div></div>
 <script src="../lib/maplibre-gl.js"></script>

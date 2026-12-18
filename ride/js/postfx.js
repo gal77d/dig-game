@@ -24,8 +24,8 @@ const CameraShader = {
       vec2 c = vUv - 0.5; float d = length(c);
       // speed blur: sample toward the centre, stronger at the edges
       vec4 col = vec4(0.0); float k = speed * smoothstep(0.15, 0.75, d) * 0.06;
-      for (int i = 0; i < 8; i++) { col += texture2D(tDiffuse, vUv - c * k * float(i) / 7.0); }
-      col /= 8.0;
+      for (int i = 0; i < 5; i++) { col += texture2D(tDiffuse, vUv - c * k * float(i) / 4.0); }
+      col /= 5.0;
       // colour grade
       vec3 g = col.rgb;
       float l = dot(g, vec3(0.299, 0.587, 0.114));
@@ -42,16 +42,16 @@ const CameraShader = {
 export function makeFX(renderer, scene, cam, { bloom = 0.35, threshold = 0.85 } = {}) {
   const size = renderer.getSize(new THREE.Vector2());
   const composer = new EffectComposer(renderer);
-  composer.setPixelRatio(Math.min(1.5, devicePixelRatio));
+  composer.setPixelRatio(Math.min(1.25, devicePixelRatio));
   composer.addPass(new RenderPass(scene, cam));
-  const bl = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), bloom, 0.5, threshold);
+  const bl = new UnrealBloomPass(new THREE.Vector2(size.x / 3, size.y / 3), bloom, 0.5, threshold);
   composer.addPass(bl);
   const out = new OutputPass(); composer.addPass(out);
   const camPass = new ShaderPass(CameraShader); composer.addPass(camPass);
   composer.setSize(size.x, size.y);
   return {
     composer,
-    setSize(w, h) { composer.setSize(w, h); bl.resolution.set(w / 2, h / 2); },
+    setSize(w, h) { composer.setSize(w, h); bl.resolution.set(w / 3, h / 3); },
     render(dt, speedK = 0) { camPass.uniforms.speed.value += (speedK - camPass.uniforms.speed.value) * Math.min(1, dt * 3); camPass.uniforms.time.value = (camPass.uniforms.time.value + dt) % 100; composer.render(dt); }
   };
 }

@@ -4,7 +4,6 @@ import { loadPeople, makeWalker } from './rider.js';
 import { makeBoss, h32, rng, TIERS, BIKE_SLOTS, BOARD_SLOTS, BIKE_TRICKS, SURF_TRICKS, makePart, starterParts, trickById } from './parts.js';
 import { openGarage, equipped, statsOf } from './garage.js';
 import { Race } from './race.js';
-import { Surf } from './surf.js';
 import { sfx, audio } from './sound.js';
 
 // =====================================================================
@@ -121,7 +120,7 @@ function bossesAround() {
       const id = `S${cx}_${cy}_${win}`;
       if (save.beaten[id]) continue;
       const pos = { lat: (cy + 0.15 + r() * 0.7) * CELL / MLAT, lon: (cx + 0.15 + r() * 0.7) * CELL / mlon(32) };
-      const tier = 1 + Math.floor(Math.pow(r(), 1.7) * 8), kind = r() < 0.5 ? 'bike' : 'surf';
+      const tier = 1 + Math.floor(Math.pow(r(), 1.7) * 8), kind = 'bike'; r();
       const b = makeBoss(id, seed, tier, kind); b.pos = pos;
       if (distM(player, pos) < SEE) out.push(b);
     }
@@ -129,8 +128,6 @@ function bossesAround() {
   if (!save.firstDone) {
     if (!save.firstPos) { save.firstPos = offsetLL(player, 45, 30); persist(); }
     const b = makeBoss('first', 1234, 1, 'bike'); b.name = 'Rookie Ghost'; b.power = 12; b.pos = save.firstPos; out.push(b);
-    if (!save.firstSurf) { save.firstSurf = offsetLL(player, 70, 200); persist(); }
-    const s = makeBoss('firstSurf', 4321, 1, 'surf'); s.name = 'Beach Kid'; s.air = 1.9; s.pos = save.firstSurf; if (!save.beaten.firstSurf) out.push(s);
   }
   return out;
 }
@@ -175,9 +172,7 @@ function openBoss(b) {
 async function play(b) {
   busy = true; audio();
   await loadPeople();
-  const game = b.kind === 'bike'
-    ? new Race({ boss: b, bikeParts: equipped(save, 'bike'), bikeStats: statsOf(save, 'bike'), tricks: save.eqTricks.bike })
-    : new Surf({ boss: b, boardParts: equipped(save, 'board'), boardStats: statsOf(save, 'board'), tricks: save.eqTricks.surf });
+  const game = new Race({ boss: b, bikeParts: equipped(save, 'bike'), bikeStats: statsOf(save, 'bike'), tricks: save.tricks.bike });
   const q = document.createElement('button'); q.className = 'quitBtn'; q.textContent = 'Quit'; q.onclick = () => game.quit(); game.ui.append(q);
   const res = await game.start();
   busy = false;

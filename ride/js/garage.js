@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { BIKE_SLOTS, BOARD_SLOTS, TIERS, BIKE_TRICKS, SURF_TRICKS, bikeStats, boardStats, boardMaxAir, partStats } from './parts.js';
 import { buildBike } from './bikemodel.js';
-import { buildBoard } from './surf.js';
 import { sfx } from './sound.js';
 
 // =====================================================================
@@ -21,7 +20,7 @@ export function openGarage(save, persist, startTab = 'bike') {
   const el = document.createElement('div'); el.id = 'garage';
   el.innerHTML = `
     <div class="gHead"><h2>🔧 Garage</h2><button class="gClose">Done</button></div>
-    <div class="gTabs"><button data-t="bike">🚵 Bike</button><button data-t="board">🏄 Board</button><button data-t="tricks">🤸 Tricks</button></div>
+    <div class="gTabs"><button data-t="bike">🚵 Bike</button><button data-t="tricks">🤸 Tricks</button></div>
     <div class="gView"><canvas></canvas><div class="gStats"></div></div>
     <div class="gBody"></div>`;
   document.body.append(el);
@@ -38,8 +37,7 @@ export function openGarage(save, persist, startTab = 'bike') {
   const size = () => { const w = canvas.clientWidth, h = canvas.clientHeight; R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
   function showModel() {
     if (model) { scene.remove(model); model.traverse(o => o.geometry && o.geometry.dispose()); }
-    if (tab === 'board') { model = buildBoard(equipped(save, 'board')); model.rotation.set(0.15, 0, -0.5); model.position.y = 0.5; cam.position.set(0, 1.0, 2.6); cam.lookAt(0, 0.5, 0); }
-    else { const b = buildBike(equipped(save, 'bike')); model = b.group; cam.position.set(2.4, 1.1, 0.8); cam.lookAt(0, 0.55, 0); }
+    { const b = buildBike(equipped(save, 'bike')); model = b.group; cam.position.set(2.4, 1.1, 0.8); cam.lookAt(0, 0.55, 0); }
     scene.add(model);
   }
   const loop = () => { if (!alive) return; if (model) model.rotation.y += 0.006; R.render(scene, cam); requestAnimationFrame(loop); };
@@ -67,22 +65,17 @@ export function openGarage(save, persist, startTab = 'bike') {
       body.querySelectorAll('.gPart').forEach(b => b.onclick = () => { save.eq[kind][slotOpen] = b.dataset.id; persist(); sfx('tap'); render(); showModel(); });
     } else {
       st.innerHTML = '';
-      let h = '<p class="gHint">Pick up to 4 tricks for each sport. Win bosses to learn new ones.</p>';
-      for (const [kind, list, label] of [['bike', BIKE_TRICKS, '🚵 Bike tricks'], ['surf', SURF_TRICKS, '🏄 Surf tricks']]) {
+      let h = '<p class="gHint">In the air, swipe with your finger to do a trick. Win bosses to learn new ones.</p>';
+      for (const [kind, list, label] of [['bike', BIKE_TRICKS, '🚵 Tricks – swipe in the air']]) {
         h += `<h3>${label}</h3><div class="gTricks">`;
         for (const t of list) {
-          const own = save.tricks[kind].includes(t.id), on = save.eqTricks[kind].includes(t.id);
-          h += `<button class="gTrick ${own ? '' : 'lock'} ${on ? 'on' : ''}" data-k="${kind}" data-id="${t.id}"><b>${own ? '' : '🔒 '}${t.name}</b><small>${kind === 'bike' ? `+${Math.round(t.boost * 0.55 * 3.6)} km/h` : `style ×${t.style}`} · ${t.dur.toFixed(1)} s air</small></button>`;
+          const own = save.tricks[kind].includes(t.id), on = false;
+          h += `<button class="gTrick ${own ? '' : 'lock'} ${on ? 'on' : ''}" data-k="${kind}" data-id="${t.id}"><b>${own ? '' : '🔒 '}${t.name}</b><small>${t.swipe} · +${Math.round(t.boost * 0.55 * 3.6)} km/h</small></button>`;
         }
         h += '</div>';
       }
       body.innerHTML = h;
-      body.querySelectorAll('.gTrick').forEach(b => b.onclick = () => {
-        const k = b.dataset.k, id = b.dataset.id; if (!save.tricks[k].includes(id)) return;
-        const list = save.eqTricks[k], i = list.indexOf(id);
-        if (i >= 0) list.splice(i, 1); else { if (list.length >= 4) list.shift(); list.push(id); }
-        persist(); sfx('tap'); render();
-      });
+
     }
   }
   el.querySelectorAll('.gTabs button').forEach(b => b.onclick = () => { tab = b.dataset.t; slotOpen = null; sfx('tap'); render(); if (tab !== 'tricks') { size(); showModel(); } });

@@ -73,7 +73,15 @@ function makeTrack(seed, tier) {
     return y;
   };
   const surfY = s => baseY(s) + featY(s);
-  return { S, N, STEP, len, feats, baseY, surfY, at: s => S[Math.max(0, Math.min(N, Math.round(s / STEP)))] };
+  // smooth position/direction at any distance (no stepping between samples)
+  const frame = s => {
+    const f = Math.max(0, Math.min(N - 1e-4, s / STEP)), i = Math.floor(f), k = f - i, a = S[i], b = S[i + 1];
+    const flat = a.flat.clone().lerp(b.flat, k).normalize();
+    return { p: a.p.clone().lerp(b.p, k), flat, right: new THREE.Vector3(-flat.z, 0, flat.x), bank: a.bank + (b.bank - a.bank) * k };
+  };
+  // how fast the track turns here (radians per metre, + = right)
+  const turnRate = s => { const a = frame(s - 3).flat, b = frame(s + 3).flat; return Math.atan2(a.x * b.z - a.z * b.x, a.x * b.x + a.z * b.z) / 6; };
+  return { S, N, STEP, len, feats, baseY, surfY, frame, turnRate, at: s => S[Math.max(0, Math.min(N, Math.round(s / STEP)))] };
 }
 
 export class Race {
@@ -85,32 +93,42 @@ export class Race {
       <div class="rTop glass"><div class="rBar"><i class="rMe"></i><i class="rGhost"></i></div><div class="rInfo"><b class="rGap">–</b><span class="rSpd">0 km/h</span></div></div>
       <div class="rTrick"></div>
       <div class="rCount"></div>
-      <div class="rCtl">
-        <div class="rSteer"><button data-k="left">◀</button><button data-k="right">▶</button></div>
-        <div class="rRight"><div class="rTricks"></div><button class="rPedal" data-k="pedal">PEDAL</button></div>
-      </div>
+      <div class="rGuide"></div>
+      <div class="rHint">Drag left / right to steer · Swipe in the air for tricks</div>
       <div class="rEnd" style="display:none"></div>`;
     document.body.append(this.ui);
-    this.keys = {};
-    this.ui.querySelectorAll('[data-k]').forEach(b => {
-      const k = b.dataset.k;
-      const on = e => { e.preventDefault(); this.keys[k] = true; b.classList.add('on'); }, off = e => { e.preventDefault(); this.keys[k] = false; b.classList.remove('on'); };
-      b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('pointerleave', off);
-    });
-    const tb = this.ui.querySelector('.rTricks');
-    this.trickIds.slice(0, 4).forEach(id => {
-      const t = trickById('bike', id); if (!t) return;
-      const b = document.createElement('button'); b.textContent = t.name; b.className = 'rTrickBtn';
-      b.addEventListener('pointerdown', e => { e.preventDefault(); this.doTrick(t); });
-      tb.append(b);
-    });
+    this.keys = {}; this.steerIn = 0;
+    // the swipe guide shown while you are in the air
+    const g = this.ui.querySelector('.rGuide'), pos = { u: [0, -1], d: [0, 1], l: [-1, 0], r: [1, 0], ul: [-0.72, -0.72], ur: [0.72, -0.72], dl: [-0.72, 0.72], dr: [0.72, 0.72] };
+    g.innerHTML = BIKE_TRICKS.filter(t => pos[t.dir]).map(t => { const [x, y] = pos[t.dir], own = this.trickIds.includes(t.id); return `<span class="${own ? '' : 'lock'}" style="left:${50 + x * 40}%;top:${50 + y * 40}%">${own ? '' : '🔒'}${t.name}</span>`; }).join('') + '<i></i>';
+    // touch: drag sideways to steer; a quick flick in the air is a trick
+    const P = e => { const rot = this.ui.classList.contains('rot'); return rot ? { x: e.clientY, y: innerWidth - e.clientX } : { x: e.clientX, y: e.clientY }; };
+    let touch = null;
+    this.ui.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; const p = P(e); touch = { id: e.pointerId, x0: p.x, y0: p.y, x: p.x, y: p.y, t0: performance.now() }; this.ui.querySelector('.rHint').style.opacity = 0; });
+    this.ui.addEventListener('pointermove', e => { if (!touch || e.pointerId !== touch.id) return; const p = P(e); touch.x = p.x; touch.y = p.y; if (!this.me.air) this.steerIn = Math.max(-1, Math.min(1, (p.x - touch.x0) / 70)); });
+    const up = e => {
+      if (!touch || e.pointerId !== touch.id) return;
+      const p = P(e), dx = p.x - touch.x0, dy = p.y - touch.y0, dist = Math.hypot(dx, dy), dt = performance.now() - touch.t0;
+      if (this.me.air || this.me.airSoon) {
+        if (dist < 18) this.swipe('tap');
+        else if (dist > 28) {
+          const a = Math.atan2(dy, dx) * 180 / Math.PI;   // 0 = right, 90 = down
+          const dirs = ['r', 'dr', 'd', 'dl', 'l', 'ul', 'u', 'ur'];
+          let d = dirs[((Math.round(a / 45) % 8) + 8) % 8];
+          if (d === 'u' && dist > 170) d = 'uu';
+          this.swipe(d);
+        }
+      }
+      touch = null; this.steerIn = 0;
+    };
+    this.ui.addEventListener('pointerup', up); this.ui.addEventListener('pointercancel', up);
     this.build();
   }
 
   build() {
     const canvas = this.ui.querySelector('canvas');
     const R = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    R.setPixelRatio(Math.min(2, devicePixelRatio)); R.setSize(innerWidth, innerHeight);
+    R.setPixelRatio(Math.min(1.5, devicePixelRatio)); R.setSize(innerWidth, innerHeight);
     R.outputColorSpace = THREE.SRGBColorSpace; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.0;
     R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.localClippingEnabled = true;
     const scene = this.scene = new THREE.Scene();
@@ -123,7 +141,7 @@ export class Race {
     this.cam = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 600);
     scene.add(new THREE.HemisphereLight(0xdfeaf5, 0x4a5a32, 1.1));
     const sun = this.sun = new THREE.DirectionalLight(0xfff0d8, 2.6);
-    sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 80 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+    sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 80 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
     scene.add(sun, sun.target);
 
     const T = this.track = makeTrack(this.boss.seed, this.boss.tier);
@@ -317,19 +335,26 @@ export class Race {
     if (R.crash > 0) {
       R.crash -= dt; R.v = Math.max(0, R.v - 9 * dt); R.s += R.v * dt;
       if (R.crash <= 0) { R.v = Math.max(R.v, 4); R.air = false; }
-      R.y = T.surfY(R.s) + Math.sin(T.at(R.s).bank) * R.x;
+      R.y = T.surfY(R.s) + Math.sin(T.frame(R.s).bank) * R.x;
       return;
     }
-    // steering
-    if (input.left) R.x -= 2.4 * dt; if (input.right) R.x += 2.4 * dt;
-    R.steer += ((input.left ? -0.35 : input.right ? 0.35 : 0) - R.steer) * Math.min(1, dt * 8);
-    R.x = Math.max(-HALF_W + 0.4, Math.min(HALF_W - 0.4, R.x));
-    const sm = T.at(R.s);
+    // steering: the finger sets how hard you turn, the bike eases into it
+    let want = input.steer || 0;
+    if (input.line != null) want = Math.max(-1, Math.min(1, (input.line - R.x) * 1.5));   // the ghost rides a line
+    R.xv = R.xv || 0;
+    R.xv += (want * 2.6 - R.xv) * Math.min(1, dt * (R.air ? 0.8 : 5));
+    R.x += R.xv * dt;
+    if (R.x < -HALF_W + 0.45) { R.x = -HALF_W + 0.45; R.xv = Math.max(0, R.xv); }
+    if (R.x > HALF_W - 0.45) { R.x = HALF_W - 0.45; R.xv = Math.min(0, R.xv); }
+    R.steer += (R.xv * 0.12 - R.steer) * Math.min(1, dt * 6);
+    const sm = T.frame(R.s);
     if (!R.air) {
       const ds = 0.5, slope = (T.surfY(R.s + ds) - T.surfY(R.s - ds)) / (2 * ds);
       let a = -G * slope / Math.sqrt(1 + slope * slope);
       a -= P.drag * R.v * R.v + 0.3;
-      if (input.pedal && R.v < P.top) { a += P.pedal; R.pedal += dt * (3 + R.v * 0.25); }
+      const pedalling = R.v < P.top * 0.82 && slope > -0.12;   // you pedal by yourself on the flatter parts
+      R.pedalling = pedalling;
+      if (pedalling) { a += P.pedal; R.pedal += dt * (2.2 + R.v * 0.22); } else { const lv = Math.round((R.pedal - Math.PI / 2) / Math.PI) * Math.PI + Math.PI / 2; R.pedal += (lv - R.pedal) * Math.min(1, dt * 4); }   // cranks level when coasting
       if (R.v > P.top) a -= (R.v - P.top) * 0.35;
       // rocks slow you down unless you have good grip
       for (const z of this.rockZones) if (R.s > z.s0 && R.s < z.s0 + z.len && Math.sign(R.x) === z.lane && Math.abs(R.x) > 0.3) { a -= (8 - P.grip * 6) * (R.v / 10); R.shake = 0.6; }
@@ -340,16 +365,16 @@ export class Race {
       // launch off a kicker lip
       for (const f of T.feats) if (f.type === 'jump' && R.s < f.s0 && ns >= f.s0) {
         const ang = Math.atan2(T.surfY(f.s0) - T.surfY(f.s0 - 1.2), 1.2);
-        R.air = true; R.vy = R.v * Math.sin(ang) * P.airK + 1.8; R.v = R.v * Math.cos(ang); R.y = T.surfY(f.s0); R.airT = 0; R.trick = null; R.trickT = 0; R.tricksDone = [];
+        R.air = true; R.cv = 0; R.compress = 0; R.vy = R.v * Math.sin(ang) * P.airK + 1.8; R.v = R.v * Math.cos(ang); R.y = T.surfY(f.s0); R.airT = 0; R.trick = null; R.trickT = 0; R.tricksDone = [];
         if (R === this.me) sfx('whoosh');
       }
       R.s = ns;
       if (!R.air) R.y = T.surfY(R.s) + Math.sin(sm.bank) * R.x;
-      R.compress *= Math.pow(0.02, dt);
+      R.cv = (R.cv || 0) + (-60 * (R.compress || 0) - 9 * (R.cv || 0)) * dt; R.compress = Math.max(-0.2, Math.min(1, (R.compress || 0) - R.cv * dt));   // suspension: spring + damper
     } else {
       R.airT += dt; R.vy -= G * dt; R.s += R.v * dt; R.y += R.vy * dt;
       if (R.trick) { R.trickT += dt; if (R.trickT >= R.trick.dur) { R.tricksDone.push(R.trick); R.trick = null; R.trickT = 0; if (R === this.me) this.popup('✔ ' + R.tricksDone[R.tricksDone.length - 1].name, '#7ee35a'); } }
-      const ground = T.surfY(R.s) + Math.sin(T.at(R.s).bank) * R.x;
+      const ground = T.surfY(R.s) + Math.sin(T.frame(R.s).bank) * R.x;
       if (R.y <= ground && R.vy < 0) {
         R.air = false; R.y = ground;
         if (R.trick && R.trickT < R.trick.dur * 0.82) {          // still mid-trick: crash
@@ -358,7 +383,7 @@ export class Race {
         } else {
           if (R.trick) { R.tricksDone.push(R.trick); R.trick = null; }
           const boost = R.tricksDone.reduce((a, t) => a + t.boost, 0);
-          R.v += boost * 0.55; R.compress = 1;
+          R.v += boost * 0.55; R.cv = -Math.min(6, Math.abs(R.vy) * 0.9);
           if (R === this.me) { sfx('land'); if (boost) this.popup(`🚀 +${Math.round(boost * 0.55 * 3.6)} km/h`, '#ffd45a'); }
         }
       }
@@ -375,17 +400,26 @@ export class Race {
     this.t = 0;
     while (!R.done && t < 400) {
       const wasAir = R.air;
-      this.stepRider(R, P, dt, { pedal: true });
+      R.lineT = (R.lineT || 0) + dt; this.stepRider(R, P, dt, { line: Math.sin(R.s * 0.021) * 1.1 - this.track.turnRate(R.s + 6) * 30 });
       if (R.air && !wasAir) {   // pick a trick the ghost can finish in this jump
         const fit = tricks.filter(x => x.dur < 0.7 * (2 * R.vy / G)); if (fit.length) { R.trick = fit[Math.floor(r() * fit.length)]; R.trickT = 0; }
       }
       t += dt; this.t = t;
-      tl.push({ s: R.s, y: R.y, x: R.x, air: R.air, trick: R.trick && R.trick.id, tt: R.trickT, pedal: R.pedal, v: R.v, dist: R.dist });
+      tl.push({ s: R.s, y: R.y, x: R.x, air: R.air, trick: R.trick && R.trick.id, tt: R.trickT, pedal: R.pedal, v: R.v, dist: R.dist, vy: R.vy || 0, steer: R.steer, comp: R.compress || 0 });
     }
     this.ghostTL = tl; this.ghostTime = t; this.t = 0;
     this.ghostRider = R;
   }
 
+  swipe(dir) {
+    const t = BIKE_TRICKS.find(x => x.dir === dir) || (dir === 'uu' ? BIKE_TRICKS.find(x => x.dir === 'u') : null);
+    if (!t) return;
+    if (!this.trickIds.includes(t.id)) {
+      if (dir === 'uu' && this.trickIds.includes('backflip')) return this.doTrick(trickById('bike', 'backflip'));
+      return this.popup('🔒 ' + t.name + ' – win bosses to learn it', '#ffb27a');
+    }
+    this.doTrick(t);
+  }
   doTrick(t) {
     const R = this.me;
     if (!R.air || R.trick || R.crash > 0 || this.state !== 'race') return;
@@ -398,16 +432,26 @@ export class Race {
 
   // put a rider (and its bike) in the world
   place(R, dt, trickId, trickT, trickDur) {
-    const T = this.track, sm = T.at(R.s);
+    const T = this.track, sm = T.frame(R.s), ease = x => 1 - Math.exp(-dt * x);
     const pos = sm.p.clone().add(sm.right.clone().multiplyScalar(R.x)); pos.y = R.y;
     R.g.position.copy(pos);
-    const yaw = Math.atan2(sm.flat.x, sm.flat.z);
-    const slope = R.air ? Math.atan2(R.vy || 0, Math.max(1, R.v)) * 0.6 : Math.atan2(T.surfY(R.s + 0.7) - T.surfY(R.s - 0.7), 1.4);
-    R.pitch += (slope - R.pitch) * Math.min(1, dt * 10);
-    const lean = (R.air ? 0 : sm.bank * 0.8) - R.steer * 0.5;
-    R.g.rotation.set(0, 0, 0); R.g.rotateY(yaw); R.g.rotateX(-R.pitch); R.g.rotateZ(-lean);
+    // heading follows the track plus where you are steering
+    const yawT = Math.atan2(sm.flat.x, sm.flat.z) - Math.atan2(R.xv || 0, Math.max(3, R.v)) ;
+    if (R.yaw == null) R.yaw = yawT;
+    R.yaw += (((yawT - R.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * ease(9);
+    // pitch: follow the ground; in the air follow the flight and level out for the landing
+    let pitchT;
+    if (R.air) { const land = Math.atan2(T.surfY(R.s + 1) - T.surfY(R.s - 1), 2); pitchT = Math.atan2(R.vy || 0, Math.max(1, R.v)) * 0.55 * Math.max(0, 1 - (R.airT || 0) * 0.8) + land * Math.min(1, (R.airT || 0) * 0.9); }
+    else pitchT = Math.atan2(T.surfY(R.s + 0.65) - T.surfY(R.s - 0.65), 1.3);
+    R.pitch += (pitchT - R.pitch) * ease(R.air ? 4 : 14);
+    // lean into turns like a real bike: tan(lean) = v² · curve / g
+    const leanT = R.air ? 0 : Math.atan(R.v * R.v * (T.turnRate(R.s) + (R.xv || 0) * 0.04) / G) * 0.9 + sm.bank * 0.5 + (R.xv || 0) * 0.08;
+    R.lean = (R.lean || 0) + (Math.max(-0.75, Math.min(0.75, leanT)) - (R.lean || 0)) * ease(R.air ? 2 : 7);
+    R.g.rotation.set(0, 0, 0); R.g.rotateY(R.yaw); R.g.rotateX(-R.pitch); R.g.rotateZ(-R.lean);
+    // a little chatter over rough ground
+    if (!R.air && R.v > 4) R.g.position.y += Math.sin(R.dist * 9.1) * 0.006 + Math.sin(R.dist * 23.7) * 0.003 + (R.shake > 0 ? (Math.random() - 0.5) * 0.03 : 0);
     // tricks
-    const k = trickDur ? Math.min(1, trickT / trickDur) : 0, e = k * k * (3 - 2 * k);
+    const k = trickDur ? Math.min(1, trickT / trickDur) : 0, e = 0.5 - 0.5 * Math.cos(Math.PI * k);
     R.tg.rotation.set(0, 0, 0); R.bike.group.rotation.set(0, 0, 0); R.bike.group.position.set(0, 0, 0);
     let pose = 'ride';
     if (trickId) {
@@ -424,7 +468,8 @@ export class Race {
     } else R.poseK = 0;
     // flip around the middle of the bike, not the wheels
     if (R.tg.rotation.x || R.tg.rotation.z) { const c = new THREE.Vector3(0, 0.9, 0); R.tg.position.copy(c).sub(c.clone().applyEuler(R.tg.rotation)); } else R.tg.position.set(0, 0, 0);
-    if (R.crash > 0) { const c = 1.6 - R.crash; R.tg.rotation.z = Math.min(1.4, c * 2.5); R.tg.position.y = -Math.min(0.4, c * 0.6); }
+    if (R.crash > 0) { const c = 1.6 - R.crash, f = Math.min(1, c * 2.2); R.tg.rotation.z = (1 - Math.pow(1 - f, 3)) * 1.45; R.tg.rotation.y = Math.sin(c * 2) * 0.3; R.tg.position.y = -f * 0.4; if (R.crash < 0.45) { const u = R.crash / 0.45; R.tg.rotation.z *= u; R.tg.position.y *= u; } }
+    R.tg.position.y -= Math.max(0, R.compress || 0) * 0.07;
     R.g.updateMatrixWorld(true);
     R.bike.update(R.dist, R.pedal, R.steer);
     R.g.updateMatrixWorld(true);
@@ -434,9 +479,13 @@ export class Race {
     const b = R.bike, w = o => o.getWorldPosition(new THREE.Vector3()), q = R.tg.getWorldQuaternion(new THREE.Quaternion());
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q), fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(q), right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
     const bb = R.tg.localToWorld(BIKE_DIMS.BB.clone());
-    const crouch = 0.08 + (R.compress || 0) * 0.16 + (R.air ? 0.04 : 0);
-    let hips = bb.clone().add(up.clone().multiplyScalar(0.72 - crouch)).add(fwd.clone().multiplyScalar(0.0));
-    let chest = hips.clone().add(up.clone().multiplyScalar(0.34)).add(fwd.clone().multiplyScalar(0.44));
+    const comp = Math.max(0, R.compress || 0), fast = Math.min(1, R.v / 16);
+    const crouch = 0.06 + comp * 0.2 + fast * 0.05 + (R.air ? 0.03 : 0) + (R.pedalling ? Math.abs(Math.sin(R.pedal)) * 0.02 : 0);
+    // the body stays more upright than the bike in a turn and pushes the bike down
+    const lean = R.lean || 0, worldUp = new THREE.Vector3(0, 1, 0);
+    const bodyUp = up.clone().lerp(worldUp, R.air ? 0.1 : 0.45).normalize();
+    let hips = bb.clone().add(bodyUp.clone().multiplyScalar(0.72 - crouch)).add(fwd.clone().multiplyScalar(-0.03 - comp * 0.06 + (R.air ? -0.04 : 0))).add(right.clone().multiplyScalar(-lean * 0.08));
+    let chest = hips.clone().add(bodyUp.clone().multiplyScalar(0.33 - fast * 0.04)).add(fwd.clone().multiplyScalar(0.44 + fast * 0.05));
     const gl = w(b.grips[0]), gr = w(b.grips[1]);
     let handL = gl, handR = gr;
     const pl = w(b.pedals[0]).add(up.clone().multiplyScalar(0.03)), pr = w(b.pedals[1]).add(up.clone().multiplyScalar(0.03));
@@ -479,10 +528,12 @@ export class Race {
       if (me.air && me.trick) slow = 0.75;   // a little slow motion while you do a trick
       const sdt = dt * slow;
       this.t += sdt;
-      if (!me.done) this.stepRider(me, P, sdt, { left: this.keys.left, right: this.keys.right, pedal: this.keys.pedal || me.v < 3 });
+      if (!me.done) this.stepRider(me, P, sdt, { steer: this.steerIn });
+      // a jump is coming: let the player prepare a swipe a moment early
+      me.airSoon = !me.air && this.track.feats.some(f => f.type === 'jump' && f.s0 - me.s > 0 && f.s0 - me.s < me.v * 0.25);
       // ghost replays its run
       const i = Math.min(this.ghostTL.length - 1, Math.floor(this.t * 60)), f = this.ghostTL[i];
-      Object.assign(gh, { s: f.s, y: f.y, x: f.x, air: f.air, pedal: f.pedal, v: f.v, dist: f.dist, vy: 0 });
+      Object.assign(gh, { s: f.s, y: f.y, x: f.x, air: f.air, pedal: f.pedal, v: f.v, dist: f.dist, vy: f.vy, steer: f.steer, compress: f.comp });
       if (me.done && this.state === 'race') this.finish();
       if (!me.done && this.t > this.ghostTime + 25) this.finish();
     }
@@ -498,16 +549,22 @@ export class Race {
       this.scene.add(s); this.dust.push({ s, life: 1.2 });
     }
     this.dust = this.dust.filter(d => { d.life -= dt; d.s.scale.multiplyScalar(1 + dt * 1.2); d.s.position.y += dt * 0.3; d.s.material.opacity = Math.max(0, d.life / 1.2) * 0.8; if (d.life <= 0) { this.scene.remove(d.s); d.s.material.dispose(); return false; } return true; });
-    // camera follows you
-    const T = this.track, sm = T.at(me.s);
-    const back = sm.flat.clone().multiplyScalar(-5.2), want = me.g.position.clone().add(back).add(new THREE.Vector3(0, 2.3 + (me.air ? 0.6 : 0), 0)).add(sm.right.clone().multiplyScalar(me.air && me.trick ? 2.2 : 0));
-    if (!this.camInit) { this.cam.position.copy(want); this.camInit = true; }
-    this.cam.position.lerp(want, Math.min(1, dt * 4));
-    const minY = T.surfY(Math.max(0, me.s - 5)) + 1.2; if (this.cam.position.y < minY) this.cam.position.y = minY;
-    const look = me.g.position.clone().add(sm.flat.clone().multiplyScalar(4)).add(new THREE.Vector3(0, 0.9, 0));
-    if (me.shake > 0) { look.x += (Math.random() - 0.5) * me.shake * 0.15; look.y += (Math.random() - 0.5) * me.shake * 0.15; me.shake -= dt * 2; }
+    // camera follows you on a soft spring, looking ahead down the track
+    const T = this.track, sm = T.frame(me.s), ahead = T.frame(me.s + 6), ease = x => 1 - Math.exp(-dt * x);
+    const side = me.air && me.trick ? 1.8 : 0;
+    const want = me.g.position.clone().addScaledVector(sm.flat, -4.6).add(new THREE.Vector3(0, 1.9 + (me.air ? 0.5 : 0), 0)).addScaledVector(sm.right, side - (me.x || 0) * 0.25);
+    if (!this.camInit) { this.cam.position.copy(want); this.camLook = me.g.position.clone(); this.camInit = true; }
+    this.cam.position.lerp(want, ease(me.air ? 3.5 : 4.5));
+    const minY = Math.max(T.surfY(Math.max(0, me.s - 4.6)), T.surfY(me.s)) + 1.1; if (this.cam.position.y < minY) this.cam.position.y += (minY - this.cam.position.y) * ease(10);
+    const lookT = me.g.position.clone().lerp(ahead.p.clone().setY(T.surfY(me.s + 6)), 0.45).add(new THREE.Vector3(0, 0.8, 0));
+    this.camLook.lerp(lookT, ease(7));
+    const look = this.camLook.clone();
+    if (me.shake > 0) { look.x += (Math.random() - 0.5) * me.shake * 0.08; look.y += (Math.random() - 0.5) * me.shake * 0.08; me.shake -= dt * 2; }
+    this.cam.up.set(0, 1, 0).applyAxisAngle(sm.flat, -(me.lean || 0) * 0.18);
     this.cam.lookAt(look);
-    this.cam.fov += ((60 + Math.min(14, me.v * 0.5)) - this.cam.fov) * dt * 2; this.cam.updateProjectionMatrix();
+    this.cam.fov += ((58 + Math.min(16, me.v * 0.55)) - this.cam.fov) * ease(2); this.cam.updateProjectionMatrix();
+    // swipe guide while in the air
+    this.ui.querySelector('.rGuide').classList.toggle('on', !!(me.air && !me.trick && this.state === 'race'));
     this.sun.position.copy(me.g.position).add(new THREE.Vector3(18, 30, 10)); this.sun.target.position.copy(me.g.position);
     // HUD
     const L = T.len - 40;
