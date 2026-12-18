@@ -143,24 +143,42 @@ export function makeRider(look = 'rider', ghost = false) {
     }
   }
   const hipsRest = B.Hips.position.clone();
-  // a helmet for the bike
+  // full-face downhill helmet with goggles, and gloves
   if (look === 'rider') {
-    const hm = new THREE.MeshStandardMaterial({ color: ghost ? 0x9fe6ff : 0xd9372a, roughness: 0.35, metalness: 0.2 });
-    if (ghost) ghostify(hm);
-    const helmet = new THREE.Group();
-    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.135, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.58), hm); shell.scale.set(1, 1.02, 1.18); helmet.add(shell);
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.012, 0.09), new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.6 })); visor.position.set(0, 0.075, 0.145); visor.rotation.x = -0.35; helmet.add(visor);
-    for (let i = -1; i <= 1; i++) { const vent = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.01, 0.12), new THREE.MeshStandardMaterial({ color: 0x222222 })); vent.position.set(i * 0.045, 0.135, -0.01); helmet.add(vent); }
-    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.006, 6, 20, Math.PI), new THREE.MeshStandardMaterial({ color: 0x111111 })); strap.rotation.set(0, Math.PI / 2, Math.PI); strap.position.y = -0.02; helmet.add(strap);
-    helmet.traverse(m => { if (m.isMesh) m.castShadow = !ghost; });
     holder.updateMatrixWorld(true);
-    const head = B.Head, top = B.HeadTop_End || B.Head;
-    const hp = wp(head), tp = wp(top);
-    const centre = hp.clone().lerp(tp, 0.72);
+    let headMesh = null; hero.traverse(m => { if (m.isMesh && /Head/.test(m.name) && !/Hair|wear/.test(m.name)) headMesh = headMesh || m; });
+    const hb = new THREE.Box3().setFromObject(headMesh || B.Head), size = hb.getSize(new THREE.Vector3()), cen = hb.getCenter(new THREE.Vector3());
+    const shellTex = (() => { const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+      g.fillStyle = ghost ? '#9fe6ff' : '#d9372a'; g.fillRect(0, 0, 512, 256);
+      g.fillStyle = '#111418'; g.fillRect(0, 150, 512, 40); g.fillStyle = '#f2f2f2'; g.fillRect(0, 140, 512, 10); g.fillRect(0, 190, 512, 6);
+      g.fillStyle = '#111418'; for (let i = 0; i < 6; i++) { g.beginPath(); g.moveTo(80 + i * 60, 40); g.lineTo(110 + i * 60, 40); g.lineTo(95 + i * 60, 110); g.fill(); }
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+    const shellM = new THREE.MeshPhysicalMaterial({ map: shellTex, roughness: 0.3, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.1 });
+    const blackM = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.6 });
+    const lensM = new THREE.MeshPhysicalMaterial({ color: 0xff8a2a, metalness: 0.9, roughness: 0.05, clearcoat: 1, iridescence: 0.6 });
+    const frameM = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.5 });
+    if (ghost) [shellM, blackM, lensM, frameM].forEach(ghostify);
+    const helmet = new THREE.Group();
+    const W = size.x, H = size.y, D = size.z;
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.5, 48, 32), shellM); shell.scale.set(W * 1.32, H * 1.22, D * 1.32); shell.position.set(0, H * 0.06, -D * 0.04); helmet.add(shell);
+    // chin bar sticking out in front of the mouth
+    const chin = new THREE.Mesh(new THREE.SphereGeometry(0.5, 32, 20), shellM); chin.scale.set(W * 0.82, H * 0.5, D * 0.62); chin.position.set(0, -H * 0.3, D * 0.42); helmet.add(chin);
+    for (let i = -1; i <= 1; i++) { const v = new THREE.Mesh(new THREE.BoxGeometry(W * 0.1, H * 0.035, D * 0.05), blackM); v.position.set(i * W * 0.14, -H * 0.3, D * 0.73); helmet.add(v); }
+    // peak (visor) on top
+    const peak = new THREE.Mesh(new THREE.BoxGeometry(W * 0.95, H * 0.03, D * 0.42), shellM); peak.position.set(0, H * 0.4, D * 0.55); peak.rotation.x = -0.28; helmet.add(peak);
+    // goggles: frame, mirror lens and strap around the helmet
+    const gogR = W * 0.74;
+    const gFrame = new THREE.Mesh(new THREE.CylinderGeometry(gogR, gogR, H * 0.2, 32, 1, true, -1.05, 2.1), frameM); gFrame.material.side = THREE.DoubleSide; gFrame.position.set(0, H * 0.1, D * 0.0); gFrame.scale.set(1, 1, 0.95); helmet.add(gFrame);
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(gogR * 1.015, gogR * 1.015, H * 0.15, 32, 1, true, -0.92, 1.84), lensM); lens.material.side = THREE.DoubleSide; lens.position.copy(gFrame.position); lens.scale.copy(gFrame.scale); helmet.add(lens);
+    const strap = new THREE.Mesh(new THREE.CylinderGeometry(W * 0.69, W * 0.69, H * 0.11, 32, 1, true, 1.05, Math.PI * 2 - 2.1), blackM); strap.material.side = THREE.DoubleSide; strap.position.copy(gFrame.position); helmet.add(strap);
+    helmet.traverse(m => { if (m.isMesh) m.castShadow = !ghost; });
+    const head = B.Head;
     head.add(helmet);
-    helmet.position.copy(head.worldToLocal(centre.clone().add(new THREE.Vector3(0, -0.02, -0.01))));
+    helmet.position.copy(head.worldToLocal(cen.clone()));
     helmet.quaternion.copy(head.getWorldQuaternion(new THREE.Quaternion()).invert());
-    const s = tp.distanceTo(hp) / 0.18; helmet.scale.setScalar(Math.max(0.7, Math.min(1.4, s * 0.86)) / holder.scale.x);
+    helmet.scale.setScalar(1 / holder.scale.x);
+    // gloves: the hands (and the neck under the helmet) become dark riding gloves
+    hero.traverse(m => { if (m.isMesh && m.material.name === 'Wolf3D_Body') { m.material.map = null; m.material.color.set(ghost ? 0x9fe6ff : 0x1c1e22); m.material.roughness = 0.75; if (ghost) ghostify(m.material); } });
   }
 
   return {
@@ -191,7 +209,7 @@ export function makeRider(look = 'rider', ghost = false) {
       // close the hands around the grips
       // keep the jersey cut just under the hips
       { const hp = wp(B.Hips), up = wp(B.Spine2).sub(hp).normalize(); clip.setFromNormalAndCoplanarPoint(up, hp.addScaledVector(up, -0.13)); }
-      if (o.grip) for (const side of ['Left', 'Right']) for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) for (let i = 1; i <= 3; i++) { const b = B[side + 'Hand' + f + i]; if (b) b.rotateZ((side === 'Left' ? -1 : 1) * 0.9 * o.grip); }
+      if (o.grip) for (const side of ['Left', 'Right']) { for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) for (let i = 1; i <= 3; i++) { const b = B[side + 'Hand' + f + i]; if (b) b.rotateX(1.05 * o.grip); } for (let i = 1; i <= 2; i++) { const b = B[side + 'HandThumb' + i]; if (b) b.rotateX(0.5 * o.grip); } }
       holder.updateMatrixWorld(true);
     }
   };
