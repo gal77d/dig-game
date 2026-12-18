@@ -127,6 +127,21 @@ export function makeRider(look = 'rider', ghost = false) {
   scaleTo(holder);
   const B = {}; hero.traverse(o => { if (o.isBone) { const k = boneKey(o.name); if (!B[k]) B[k] = o; } });
   const rest = new Map(); hero.traverse(o => { if (o.isBone) rest.set(o, o.quaternion.clone()); });
+  // the default outfit is a long coat: cut it at the hips so it looks like a jersey / wetsuit top
+  const clip = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  hero.traverse(m => { if (m.isMesh && m.material.name === 'Wolf3D_Outfit_Top') { m.material.clippingPlanes = [clip]; m.material.clipShadows = true; } });
+  // knee and elbow pads for the bike, so it looks like real downhill kit
+  if (look === 'rider') {
+    const padM = new THREE.MeshStandardMaterial({ color: ghost ? 0x9fe6ff : 0x1b1d21, roughness: 0.6 }); if (ghost) ghostify(padM);
+    for (const [bn, sz, off] of [['LeftLeg', [0.11, 0.14, 0.08], 0.02], ['RightLeg', [0.11, 0.14, 0.08], 0.02]]) {
+      const b = B[bn]; if (!b) continue;
+      const pad = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 10), padM); pad.scale.set(...sz);
+      holder.updateMatrixWorld(true);
+      const p0 = wp(b), knee = p0.clone().add(new THREE.Vector3(0, -0.04, 0.07 + off));
+      b.add(pad); pad.position.copy(b.worldToLocal(knee)); pad.quaternion.copy(b.getWorldQuaternion(new THREE.Quaternion()).invert());
+      pad.scale.divideScalar(holder.scale.x); pad.castShadow = !ghost;
+    }
+  }
   const hipsRest = B.Hips.position.clone();
   // a helmet for the bike
   if (look === 'rider') {
@@ -174,6 +189,8 @@ export function makeRider(look = 'rider', ghost = false) {
       if (o.toeL && B.LeftToeBase) aim(B.LeftFoot, wp(B.LeftToeBase), o.toeL, 0.8);
       if (o.toeR && B.RightToeBase) aim(B.RightFoot, wp(B.RightToeBase), o.toeR, 0.8);
       // close the hands around the grips
+      // keep the jersey cut just under the hips
+      { const hp = wp(B.Hips), up = wp(B.Spine2).sub(hp).normalize(); clip.setFromNormalAndCoplanarPoint(up, hp.addScaledVector(up, -0.13)); }
       if (o.grip) for (const side of ['Left', 'Right']) for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) for (let i = 1; i <= 3; i++) { const b = B[side + 'Hand' + f + i]; if (b) b.rotateZ((side === 'Left' ? -1 : 1) * 0.9 * o.grip); }
       holder.updateMatrixWorld(true);
     }

@@ -66,7 +66,7 @@ export class Surf {
     const R = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     R.setPixelRatio(Math.min(2, devicePixelRatio)); R.setSize(innerWidth, innerHeight);
     R.outputColorSpace = THREE.SRGBColorSpace; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.05;
-    R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
+    R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.localClippingEnabled = true;
     const scene = this.scene = new THREE.Scene();
     const c = document.createElement('canvas'); c.width = 4; c.height = 256; const g = c.getContext('2d'); const gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#2f6db5'); gr.addColorStop(0.55, '#8fc1ea'); gr.addColorStop(1, '#f6e3c3'); g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
     const sky = new THREE.CanvasTexture(c); sky.colorSpace = THREE.SRGBColorSpace; scene.background = sky;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildBike, BIKE_DIMS } from './bikemodel.js';
 import { makeRider } from './rider.js';
 import { rng, BIKE_TRICKS, trickById } from './parts.js';
@@ -109,7 +110,7 @@ export class Race {
     const R = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     R.setPixelRatio(Math.min(2, devicePixelRatio)); R.setSize(innerWidth, innerHeight);
     R.outputColorSpace = THREE.SRGBColorSpace; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.0;
-    R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
+    R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.localClippingEnabled = true;
     const scene = this.scene = new THREE.Scene();
     const sky = canvasTex(4, 256, (g) => { const gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#4b7fc0'); gr.addColorStop(0.6, '#a9c9e6'); gr.addColorStop(1, '#e9dcc4'); g.fillStyle = gr; g.fillRect(0, 0, 4, 256); });
     sky.wrapS = sky.wrapT = THREE.ClampToEdgeWrapping; scene.background = sky;
@@ -162,25 +163,64 @@ export class Race {
     const grassMesh = new THREE.Mesh(gGrass, new THREE.MeshStandardMaterial({ map: grass, roughness: 1, vertexColors: true })); grassMesh.receiveShadow = true;
     scene.add(trackMesh, grassMesh);
     // ---- trees, rocks, tape, start and finish gates ----
-    const trunkM = new THREE.MeshStandardMaterial({ color: 0x4a3423, roughness: 1 }), needleM = new THREE.MeshStandardMaterial({ color: 0x2c4a26, roughness: 0.9, flatShading: true });
-    const NT = Math.floor(T.len / 3.2);
-    const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.2, 3, 6), trunkM, NT);
-    const crowns = [0, 1, 2].map(k => new THREE.InstancedMesh(new THREE.ConeGeometry(1.6 - k * 0.42, 2.4 - k * 0.3, 8), needleM, NT));
+    // ---- realistic trees: pines with layered, drooping branches and leafy trees, coloured per vertex ----
+    const pineGeo = (() => {
+      const parts = [], rr = rng(91);
+      const trunk = new THREE.CylinderGeometry(0.09, 0.22, 7, 7, 4); trunk.translate(0, 3.5, 0); parts.push([trunk, new THREE.Color(0x3d2a1c)]);
+      for (let k = 0; k < 9; k++) {
+        const y = 1.6 + k * 0.62, rad = 1.9 * (1 - k / 10) + 0.25, h = 1.25;
+        const c = new THREE.ConeGeometry(rad, h, 11, 2, true);
+        const p = c.attributes.position;
+        for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), yy = p.getY(i), r = Math.hypot(x, z); const a = Math.atan2(z, x); const j = 1 + 0.18 * Math.sin(a * 5 + k) + (rr() - 0.5) * 0.12; p.setX(i, x * j); p.setZ(i, z * j); if (yy < 0) p.setY(i, yy - r * 0.22); }
+        c.computeVertexNormals(); c.translate(0, y, 0);
+        parts.push([c, new THREE.Color().setHSL(0.31 + rr() * 0.03, 0.42, 0.14 + k * 0.012)]);
+      }
+      const geos = parts.map(([g, col]) => { g = g.toNonIndexed(); const n = g.attributes.position.count, cols = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const t = 0.75 + 0.5 * Math.random(); cols[i * 3] = col.r * t; cols[i * 3 + 1] = col.g * t; cols[i * 3 + 2] = col.b * t; } g.setAttribute('color', new THREE.BufferAttribute(cols, 3)); g.deleteAttribute('uv'); return g; });
+      return mergeGeometries(geos);
+    })();
+    const leafyGeo = (() => {
+      const geos = [], rr = rng(17);
+      const trunk = new THREE.CylinderGeometry(0.12, 0.25, 4, 7).toNonIndexed(); trunk.translate(0, 2, 0); trunk.deleteAttribute('uv');
+      const tc = new Float32Array(trunk.attributes.position.count * 3).fill(0.22); for (let i = 0; i < tc.length; i += 3) { tc[i] = 0.3; tc[i + 1] = 0.22; tc[i + 2] = 0.15; } trunk.setAttribute('color', new THREE.BufferAttribute(tc, 3)); geos.push(trunk);
+      for (let k = 0; k < 7; k++) {
+        const g = new THREE.IcosahedronGeometry(1 + rr() * 0.6, 1).toNonIndexed(); g.deleteAttribute('uv');
+        const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const f = 1 + 0.15 * Math.sin(p.getX(i) * 9 + p.getY(i) * 7 + p.getZ(i) * 5 + k); p.setXYZ(i, p.getX(i) * f, p.getY(i) * f, p.getZ(i) * f); }
+        g.translate((rr() - 0.5) * 2.2, 4 + rr() * 2, (rr() - 0.5) * 2.2); g.computeVertexNormals();
+        const col = new THREE.Color().setHSL(0.24 + rr() * 0.06, 0.45, 0.2 + rr() * 0.08), cols = new Float32Array(p.count * 3);
+        for (let i = 0; i < p.count; i++) { const t = 0.7 + Math.random() * 0.5; cols[i * 3] = col.r * t; cols[i * 3 + 1] = col.g * t; cols[i * 3 + 2] = col.b * t; }
+        g.setAttribute('color', new THREE.BufferAttribute(cols, 3)); geos.push(g);
+      }
+      return mergeGeometries(geos);
+    })();
+    const treeM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true });
+    const NT = Math.floor(T.len / 2.6);
+    const pines = new THREE.InstancedMesh(pineGeo, treeM, NT), leafy = new THREE.InstancedMesh(leafyGeo, treeM, Math.floor(NT / 3));
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
-    let ti = 0;
-    for (let k = 0; k < NT; k++) {
-      const s = r() * T.len, sm = T.at(s), side = r() < 0.5 ? -1 : 1, o = side * (7 + Math.pow(r(), 0.7) * 55);
-      const p = sm.p.clone().add(sm.right.clone().multiplyScalar(o));
-      p.y = T.baseY(s) + Math.sin(sm.bank) * side * (HALF_W + 0.6) + (Math.abs(o) - HALF_W) * 0.25 + Math.sin(s * 0.05 + o * 0.3) * 0.6 * Math.min(1, Math.abs(o) / 20) - 0.2;
-      const h = 0.8 + r() * 0.7;
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6); sc.set(h, h * (0.9 + r() * 0.3), h);
-      m4.compose(p.clone().add(new THREE.Vector3(0, 1.5 * h, 0)), q, sc); trunks.setMatrixAt(ti, m4);
-      crowns.forEach((cm, j) => { m4.compose(p.clone().add(new THREE.Vector3(0, (2.6 + j * 1.2) * h, 0)), q, sc); cm.setMatrixAt(ti, m4); });
-      ti++;
+    const groundAt = (s, o) => { const sm = T.at(s), a = Math.abs(o); return T.baseY(s) + Math.sin(sm.bank) * Math.sign(o) * (HALF_W + 0.6) + (a - HALF_W) * (0.18 + 0.25 * Math.sin(s * 0.013 + o * 0.07) ** 2) + Math.sin(s * 0.05 + o * 0.3) * 0.6 * Math.min(1, a / 20) + Math.max(0, a - 70) * 0.12; };
+    let pn = 0, ln = 0;
+    for (let k = 0; k < NT + NT / 3; k++) {
+      const s = r() * T.len, sm = T.at(s), side = r() < 0.5 ? -1 : 1, o = side * (6.5 + Math.pow(r(), 0.8) * 60);
+      const p = sm.p.clone().add(sm.right.clone().multiplyScalar(o)); p.y = groundAt(s, o) - 0.15;
+      const h = 0.75 + r() * 0.65;
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6.28); sc.set(h, h * (0.85 + r() * 0.35), h); m4.compose(p, q, sc);
+      if (k < NT) pines.setMatrixAt(pn++, m4); else if (ln < leafy.count) leafy.setMatrixAt(ln++, m4);
     }
-    [trunks, ...crowns].forEach(m => { m.castShadow = true; m.receiveShadow = true; scene.add(m); });
-    const rockM = new THREE.MeshStandardMaterial({ color: 0x8a8378, roughness: 0.9, flatShading: true });
-    const rockG = new THREE.IcosahedronGeometry(0.5, 0);
+    [pines, leafy].forEach(m => { m.castShadow = true; m.receiveShadow = true; scene.add(m); });
+    // ---- grass tufts and little bushes along the track ----
+    const tuftTex = canvasTex(128, 128, (g, w, h) => { g.clearRect(0, 0, w, h); for (let i = 0; i < 46; i++) { const x = 10 + Math.random() * 108, hh = 50 + Math.random() * 70, bend = (Math.random() - 0.5) * 30; g.strokeStyle = `hsl(${85 + Math.random() * 30},${40 + Math.random() * 20}%,${22 + Math.random() * 22}%)`; g.lineWidth = 2 + Math.random() * 2.5; g.beginPath(); g.moveTo(x, h); g.quadraticCurveTo(x + bend * 0.3, h - hh * 0.6, x + bend, h - hh); g.stroke(); } });
+    tuftTex.wrapS = tuftTex.wrapT = THREE.ClampToEdgeWrapping;
+    const tuftGeo = mergeGeometries([0, 1].map(k => { const g = new THREE.PlaneGeometry(0.9, 0.55); g.translate(0, 0.27, 0); g.rotateY(k * Math.PI / 2); return g; }));
+    const NG = Math.floor(T.len * 2.2);
+    const tufts = new THREE.InstancedMesh(tuftGeo, new THREE.MeshStandardMaterial({ map: tuftTex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 1 }), NG);
+    for (let k = 0; k < NG; k++) {
+      const s = r() * T.len, sm = T.at(s), side = r() < 0.5 ? -1 : 1, o = side * (HALF_W + 0.4 + Math.pow(r(), 1.6) * 16);
+      const p = sm.p.clone().add(sm.right.clone().multiplyScalar(o)); p.y = (Math.abs(o) < HALF_W + 0.7 ? T.surfY(s) + Math.sin(sm.bank) * o : groundAt(s, o)) - 0.04;
+      const h = 0.6 + r() * 0.9; q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 3.14); sc.set(h, h, h); m4.compose(p, q, sc); tufts.setMatrixAt(k, m4);
+    }
+    tufts.receiveShadow = true; scene.add(tufts);
+    const rockTex = canvasTex(128, 128, (g, w, h) => noiseFill(g, w, h, '#8a8378', [150, 145, 135], 3000, 3));
+    const rockM = new THREE.MeshStandardMaterial({ map: rockTex, color: 0xb0a898, roughness: 0.92, flatShading: true });
+    const rockG = new THREE.IcosahedronGeometry(0.5, 1); { const p = rockG.attributes.position; for (let i = 0; i < p.count; i++) { const f = 0.82 + 0.3 * (0.5 + 0.5 * Math.sin(p.getX(i) * 13.1 + p.getY(i) * 7.7 + p.getZ(i) * 9.3)); p.setXYZ(i, p.getX(i) * f, p.getY(i) * f * 0.8, p.getZ(i) * f); } rockG.computeVertexNormals(); }
     this.rockZones = [];
     for (const f of T.feats) {
       if (f.type === 'rocks') {

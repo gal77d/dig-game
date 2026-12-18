@@ -16,7 +16,7 @@ const $ = id => document.getElementById(id);
 const TEST = /[?&]test\b/.test(location.search), OFFLINE = /[?&]offline\b/.test(location.search);
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const NEAR = 40;                       // metres: close enough to challenge a boss
-const CELL = 380, WIN = 2 * 3600, CHANCE = 0.35, SEE = 900;
+const CELL = 260, WIN = 2 * 3600, CHANCE = 0.4, SEE = 320;   // you only see bosses close to you
 const toRad = d => d * Math.PI / 180, toDeg = r => r * 180 / Math.PI;
 const MLAT = 110540, mlon = lat => 111320 * Math.cos(toRad(lat));
 const distM = (a, b) => Math.hypot((a.lat - b.lat) * MLAT, (a.lon - b.lon) * mlon(a.lat));
@@ -151,7 +151,7 @@ function drawBosses() {
 }
 let scanAt = null;
 function scan(force) {
-  if (!force && scanAt && distM(scanAt, player) < 120) return;
+  if (!force && scanAt && distM(scanAt, player) < 25) return;
   scanAt = { ...player }; bosses = bossesAround(); drawBosses();
 }
 
@@ -256,7 +256,7 @@ function tick(now) {
       $('nearText').innerHTML = `<b>${b.kind === 'bike' ? '🚵' : '🏄'} ${b.name}</b><br>${TIERS[b.tier].name} ${b.kind === 'bike' ? 'downhill' : 'surf'} boss · ${Math.round(d)} m`;
       $('nearGo').style.display = near ? 'block' : 'none';
       for (const k in markers) markers[k].el.classList.toggle('near', distM(player, markers[k].b.pos) <= NEAR || TEST);
-    } else $('nearText').textContent = 'No bosses nearby right now. New ones come every 2 hours.';
+    } else $('nearText').textContent = 'No bosses close to you right now. Walk around – new ones come every 2 hours.';
   }
   requestAnimationFrame(tick);
 }
