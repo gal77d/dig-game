@@ -4,6 +4,7 @@ import { loadPeople, makeWalker } from './rider.js';
 import { makeBoss, h32, rng, TIERS, BIKE_SLOTS, BOARD_SLOTS, BIKE_TRICKS, SURF_TRICKS, makePart, starterParts, trickById } from './parts.js';
 import { openGarage, equipped, statsOf } from './garage.js';
 import { Race } from './race.js';
+import { loadBike } from './bikemodel.js';
 import { sfx, audio } from './sound.js';
 
 // =====================================================================
@@ -97,7 +98,7 @@ const threeLayer = {
     avatarRoot = new THREE.Group(); scene.add(avatarRoot);
     const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const gr = g.createRadialGradient(32, 32, 2, 32, 32, 30); gr.addColorStop(0, 'rgba(0,0,0,.5)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
     const sh = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false })); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.01; avatarRoot.add(sh);
-    loadPeople().then(() => { walker = makeWalker(); avatarRoot.add(walker.root); }).catch(() => toast('Could not load the character'));
+    loadBike(); loadPeople().then(() => { walker = makeWalker(); avatarRoot.add(walker.root); }).catch(() => toast('Could not load the character'));
   },
   render(gl, matrix) {
     const s = originMerc.meterInMercatorCoordinateUnits();
@@ -171,7 +172,7 @@ function openBoss(b) {
 }
 async function play(b) {
   busy = true; audio();
-  await loadPeople();
+  await Promise.all([loadPeople(), loadBike()]);
   const game = new Race({ boss: b, bikeParts: equipped(save, 'bike'), bikeStats: statsOf(save, 'bike'), tricks: save.tricks.bike });
   const q = document.createElement('button'); q.className = 'quitBtn'; q.textContent = 'Quit'; q.onclick = () => game.quit(); game.ui.append(q);
   const res = await game.start();

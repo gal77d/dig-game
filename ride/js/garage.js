@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { BIKE_SLOTS, BOARD_SLOTS, TIERS, BIKE_TRICKS, SURF_TRICKS, bikeStats, boardStats, boardMaxAir, partStats } from './parts.js';
-import { buildBike } from './bikemodel.js';
+import { buildBike, loadBike } from './bikemodel.js';
 import { sfx } from './sound.js';
 
 // =====================================================================
@@ -36,7 +36,7 @@ export function openGarage(save, persist, startTab = 'bike') {
   let model = null, alive = true;
   const size = () => { const w = canvas.clientWidth, h = canvas.clientHeight; R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
   function showModel() {
-    if (model) { scene.remove(model); model.traverse(o => o.geometry && o.geometry.dispose()); }
+    if (model) scene.remove(model);
     { const b = buildBike(equipped(save, 'bike')); model = b.group; cam.position.set(2.4, 1.1, 0.8); cam.lookAt(0, 0.55, 0); }
     scene.add(model);
   }
@@ -81,6 +81,6 @@ export function openGarage(save, persist, startTab = 'bike') {
   el.querySelectorAll('.gTabs button').forEach(b => b.onclick = () => { tab = b.dataset.t; slotOpen = null; sfx('tap'); render(); if (tab !== 'tricks') { size(); showModel(); } });
   return new Promise(res => {
     el.querySelector('.gClose').onclick = () => { alive = false; R.dispose(); R.forceContextLoss(); el.remove(); res(); };
-    render(); requestAnimationFrame(() => { size(); if (tab !== 'tricks') showModel(); loop(); });
+    render(); requestAnimationFrame(() => { size(); if (tab !== 'tricks') showModel(); loop(); loadBike().then(() => { if (alive && tab !== 'tricks') showModel(); }); });
   });
 }

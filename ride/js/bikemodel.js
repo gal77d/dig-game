@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ghostify } from './rider.js';
 
 // =====================================================================
@@ -62,7 +63,7 @@ function wheel(mats, discSide) {
   return g;
 }
 
-export function buildBike(parts = {}, ghost = false) {
+function buildProcBike(parts = {}, ghost = false) {
   const col = c => new THREE.Color(c || '#d9372a');
   const frameC = col(parts.frame && parts.frame.color), accent = col(parts.wheels && parts.wheels.color || '#111418');
   const M = {
@@ -182,4 +183,56 @@ export function buildBike(parts = {}, ghost = false) {
     }
   };
 }
+
+// =====================================================================
+// The real bike: "Santa Cruz V10 Downhill Mountain Bicycle" by Arsen Ismailov
+// (sketchfab.com, CC BY 4.0). Pre-cut into frame / steer / wheels / crank / pedals,
+// each part's origin at its pivot. Faces +Z, wheels on y = 0.
+// =====================================================================
+const BIKE_URL = new URL('../../models/v10.glb', import.meta.url).href;
+let real = null, loadingBike = null;
+export function loadBike() {
+  if (!loadingBike) loadingBike = new GLTFLoader().loadAsync(BIKE_URL).then(g => { real = g; }).catch(e => console.warn('bike model', e));
+  return loadingBike;
+}
+
+function buildRealBike(ghost) {
+  const src = real.scene, X = src.userData || {};
+  const piv = X.piv, part = n => { const o = src.getObjectByName(n).clone(true); return o; };
+  const mats = new Map();
+  const bike = new THREE.Group();
+  const frame = part('frame'), steer = part('steer'), front = part('front'), rear = part('rear'), crank = part('crank');
+  const pL = part('pedalL'), pR = part('pedalR');
+  bike.add(frame, steer, rear, crank);
+  // the front wheel turns with the bars
+  steer.add(front); front.position.set(piv.front[0] - piv.steer[0], piv.front[1] - piv.steer[1], piv.front[2] - piv.steer[2]);
+  // pedals ride on the crank arms
+  [pL, pR].forEach(p => { crank.add(p); p.position.sub(crank.position); });
+  // where the feet go: the middle of each pedal platform
+  const feet = [pL, pR].map((p, i) => { const f = new THREE.Object3D(); f.position.x = i ? 0.075 : -0.075; p.add(f); return f; });
+  bike.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = !ghost; o.receiveShadow = !ghost;
+    if (ghost) { if (!mats.has(o.material)) { const m = o.material.clone(); ghostify(m); mats.set(o.material, m); } o.material = mats.get(o.material); }
+  });
+  const axis = new THREE.Vector3().fromArray(X.axis).normalize();
+  const grips = [-1, 1].map(sd => { const g = new THREE.Object3D(); g.position.set(sd * X.grip[0] - piv.steer[0], X.grip[1] - piv.steer[1], X.grip[2] - piv.steer[2]); steer.add(g); return g; });
+  const seat = new THREE.Object3D(); seat.position.set(0, X.seat[1], X.seat[2]); bike.add(seat);
+  const steerQ0 = steer.quaternion.clone(), q = new THREE.Quaternion();
+  return {
+    group: bike, rear, front, crank, pedals: feet, grips, steer, swing: frame, shock: frame, seat,
+    update(dist, pedalAngle, steerAng) {
+      const a = -dist / X.R;
+      rear.rotation.x = a; front.rotation.x = a;
+      crank.rotation.x = -pedalAngle - Math.PI / 2;     // model's cranks sit level at rest
+      pL.rotation.x = pR.rotation.x = pedalAngle + Math.PI / 2;   // pedals stay flat
+      steer.quaternion.copy(steerQ0).premultiply(q.setFromAxisAngle(axis, steerAng || 0));
+    }
+  };
+}
+
+export function buildBike(parts = {}, ghost = false) {
+  return real ? buildRealBike(ghost) : buildProcBike(parts, ghost);
+}
 export const BIKE_DIMS = { R, WB, BB };
+export const BIKE_CREDIT = 'Bike: "Santa Cruz V10" by Arsen Ismailov (CC BY)';
