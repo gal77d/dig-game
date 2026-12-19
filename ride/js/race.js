@@ -467,6 +467,19 @@ export class Race {
     R.trick = t; R.trickT = 0; sfx('trick');
     this.popup(t.name, '#fff');
   }
+  // a puff of dirt from both wheels when you land
+  landDust(R, hit) {
+    if (hit < 0.15 || !this.dustTex) return;
+    const n = Math.round(4 + hit * 10);
+    for (const wh of [R.bike.rear, R.bike.front]) {
+      const c = wh.getWorldPosition(new THREE.Vector3());
+      for (let i = 0; i < n / 2; i++) {
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dustTex, transparent: true, depthWrite: false, opacity: 0.8 }));
+        s.position.copy(c).add(new THREE.Vector3((Math.random() - 0.5) * 0.9, -0.25 + Math.random() * 0.2, (Math.random() - 0.5) * 0.9)); s.scale.setScalar(0.5 + hit * 0.6);
+        this.scene.add(s); this.dust.push({ s, life: 0.9 + hit * 0.8 });
+      }
+    }
+  }
   popup(text, color) {
     const el = this.ui.querySelector('.rTrick'); el.textContent = text; el.style.color = color; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
   }
@@ -488,7 +501,37 @@ export class Race {
     // lean into turns like a real bike: tan(lean) = v² · curve / g
     const leanT = R.air ? 0 : Math.atan(R.v * R.v * (T.turnRate(R.s) + (R.xv || 0) * 0.04) / G) * 0.9 + sm.bank * 0.5 + (R.xv || 0) * 0.08;
     R.lean = (R.lean || 0) + (Math.max(-0.75, Math.min(0.75, leanT)) - (R.lean || 0)) * ease(R.air ? 2 : 7);
-    R.g.rotation.set(0, 0, 0); R.g.rotateY(R.yaw); R.g.rotateX(-R.pitch); R.g.rotateZ(-R.lean);
+    R.g.rotation.set(0, 0, 0); R.g.rotateY(R.yaw); R.g.rotateX(-R.pitch); R.g.rotateZ(-R.lean * 0.8);
+    // ---- body dynamics (only how it looks – the race itself is unchanged) ----
+    const bd = R.bd || (R.bd = { p: new THREE.Vector3(), v: new THREE.Vector3(), vel: null, last: null, wasAir: false, tw: 1 });
+    if (dt > 0) {
+      if (bd.last) {
+        const vel = pos.clone().sub(bd.last).divideScalar(dt);
+        if (bd.vel) {
+          // the body keeps going when the bike changes speed: landings, dips, bumps, braking
+          const dv = vel.clone().sub(bd.vel); if (dv.length() > 9) dv.setLength(9);
+          dv.applyQuaternion(R.g.quaternion.clone().invert());
+          bd.v.addScaledVector(dv, -0.22);
+        }
+        bd.vel = vel;
+      }
+      bd.last = pos.clone();
+      bd.v.addScaledVector(bd.p, -130 * dt).multiplyScalar(Math.exp(-13 * dt));
+      bd.p.addScaledVector(bd.v, dt);
+      bd.p.set(Math.max(-0.1, Math.min(0.1, bd.p.x)), Math.max(-0.24, Math.min(0.12, bd.p.y)), Math.max(-0.16, Math.min(0.16, bd.p.z)));
+    }
+    // take-off and landing moments
+    if (R.air && !bd.wasAir) { bd.flight = Math.max(0.45, 2 * Math.max(0, R.vy || 0) / G); bd.tw = (Math.floor(R.s * 7.3) % 2) ? 1 : -1; }
+    if (!R.air && bd.wasAir) { const hit = Math.min(1, Math.abs(bd.vel ? bd.vel.y : 4) / 8); bd.land = hit; if (R === this.me) this.camKick = Math.max(this.camKick || 0, hit); this.landDust(R, hit); }
+    bd.wasAir = R.air;
+    bd.land = Math.max(0, (bd.land || 0) - dt * 2.2);
+    // loading up before the lip, then popping off it
+    const lip = T.feats.find(f => f.type === 'jump' && f.s0 - R.s > 0 && f.s0 - R.s < 9);
+    bd.prep = !R.air && lip ? Math.max(0, Math.min(1, 1 - (lip.s0 - R.s - 0.4) / (R.v * 0.38 + 0.6))) : 0;
+    const ph = R.air ? Math.min(1, (R.airT || 0) / (bd.flight || 1)) : 0;
+    bd.ext = R.air ? Math.max(0, Math.sin(Math.min(1, (R.airT || 0) / 0.3) * Math.PI)) : 0;   // legs and arms straighten at the lip
+    bd.tuck = R.air && bd.flight > 0.5 ? Math.sin(Math.min(1, Math.max(0, (ph - 0.12) / 0.7)) * Math.PI) : 0;   // bike comes up to the body
+    bd.ph = ph;
     // a little chatter over rough ground
     if (!R.air && R.v > 4) R.g.position.y += Math.sin(R.dist * 9.1) * 0.006 + Math.sin(R.dist * 23.7) * 0.003 + (R.shake > 0 ? (Math.random() - 0.5) * 0.03 : 0);
     // tricks
@@ -507,6 +550,18 @@ export class Race {
       else if (trickId === 'nohander') pose = 'nohander';
       R.poseK = Math.sin(e * Math.PI);
     } else R.poseK = 0;
+    // the bike moves under the body: it leans further than you in turns, and in the air you pull it up and tweak it
+    if (!trickId && !(R.crash > 0)) {
+      const bg = R.bike.group;
+      if (!R.air) bg.rotation.z = -(R.lean || 0) * 0.4;
+      else {
+        const sty = bd.flight > 0.6 ? Math.sin(Math.min(1, bd.ph / 0.85) * Math.PI) : 0;
+        const piv = new THREE.Vector3(0, 0.75, 0);
+        bg.rotation.set(-0.12 * Math.sin(Math.min(1, bd.ph * 2.2) * Math.PI) + 0.08 * Math.max(0, bd.ph - 0.75) / 0.25, bd.tw * 0.3 * sty, bd.tw * 0.32 * sty);
+        bg.position.copy(piv).sub(piv.clone().applyEuler(bg.rotation));
+        bg.position.y += bd.tuck * 0.16;
+      }
+    }
     // flip around the middle of the bike, not the wheels
     if (R.tg.rotation.x || R.tg.rotation.z) { const c = new THREE.Vector3(0, 0.9, 0); R.tg.position.copy(c).sub(c.clone().applyEuler(R.tg.rotation)); } else R.tg.position.set(0, 0, 0);
     if (R.crash > 0) { const c = 1.6 - R.crash, f = Math.min(1, c * 2.2); R.tg.rotation.z = (1 - Math.pow(1 - f, 3)) * 1.45; R.tg.rotation.y = Math.sin(c * 2) * 0.3; R.tg.position.y = -f * 0.4; if (R.crash < 0.45) { const u = R.crash / 0.45; R.tg.rotation.z *= u; R.tg.position.y *= u; } }
@@ -522,14 +577,16 @@ export class Race {
     const bb = R.tg.localToWorld(BIKE_DIMS.BB.clone());
     const comp = Math.max(0, R.compress || 0), fast = Math.min(1, R.v / 16);
     const crouch = 0.06 + comp * 0.2 + fast * 0.05 + (R.air ? 0.03 : 0) + (R.pedalling ? Math.abs(Math.sin(R.pedal)) * 0.02 : 0);
-    // the body leans into the turn with the bike (a touch less), hips stay over the bike
-    const lean = R.lean || 0, worldUp = new THREE.Vector3(0, 1, 0);
-    const bodyUp = up.clone().lerp(worldUp, R.air ? 0.05 : 0.12).normalize();
+    // the body leans into the turn, but less than the bike under it
+    const lean = R.lean || 0, worldUp = new THREE.Vector3(0, 1, 0), bd = R.bd || {};
+    const bodyUp = up.clone().lerp(worldUp, R.air ? 0.08 : 0.28).normalize();
     const turn = Math.max(-1, Math.min(1, lean * 1.6 + (R.steer || 0) * 3));     // which way we're turning
-    // attack position: standing on level pedals, hips back over the rear wheel, flat back, elbows and knees out, head up
+    const crouch2 = crouch + (bd.prep || 0) * 0.15 - (bd.ext || 0) * 0.1 + (bd.land || 0) * 0.12;
     const breathe = Math.sin(this.t * 2.2 + (R === this.me ? 0 : 1)) * 0.006;
-    let hips = bb.clone().add(bodyUp.clone().multiplyScalar(0.8 - crouch * 1.4 + breathe)).add(fwd.clone().multiplyScalar(-0.2 - comp * 0.08 + (R.air ? -0.03 : 0))).add(right.clone().multiplyScalar(turn * 0.03));
-    let chest = hips.clone().add(bodyUp.clone().multiplyScalar(0.27 - fast * 0.03)).add(fwd.clone().multiplyScalar(0.43 + fast * 0.04)).add(right.clone().multiplyScalar(turn * 0.1));
+    const sway = R.bd ? R.bd.p.clone().applyQuaternion(q) : new THREE.Vector3();     // the body lagging behind the bike
+    // attack position: standing on level pedals, hips back, flat back, elbows and knees out, head up
+    let hips = bb.clone().add(bodyUp.clone().multiplyScalar(0.8 - crouch2 * 1.4 + breathe)).add(fwd.clone().multiplyScalar(-0.2 - comp * 0.08 - (bd.prep || 0) * 0.06 + (R.air ? -0.03 : 0))).add(right.clone().multiplyScalar(turn * 0.03)).add(sway);
+    let chest = hips.clone().add(bodyUp.clone().multiplyScalar(0.27 - fast * 0.03 + (bd.ext || 0) * 0.06 - (bd.prep || 0) * 0.05)).add(fwd.clone().multiplyScalar(0.43 + fast * 0.04)).add(right.clone().multiplyScalar(turn * 0.1)).add(sway.clone().multiplyScalar(0.5));
     const gl = w(b.grips[0]), gr = w(b.grips[1]);
     let handL = gl, handR = gr;
     const pl = w(b.pedals[0]).add(up.clone().multiplyScalar(0.03)), pr = w(b.pedals[1]).add(up.clone().multiplyScalar(0.03));
@@ -539,7 +596,7 @@ export class Race {
     if (pose === 'superman') { footL = pl.clone().lerp(hips.clone().add(fwd.clone().multiplyScalar(-1.0)).add(up.clone().multiplyScalar(0.25)).add(right.clone().multiplyScalar(-0.1)), k); footR = pr.clone().lerp(hips.clone().add(fwd.clone().multiplyScalar(-1.0)).add(up.clone().multiplyScalar(0.3)).add(right.clone().multiplyScalar(0.1)), k); hips.add(up.clone().multiplyScalar(0.28 * k)).add(fwd.clone().multiplyScalar(-0.2 * k)); chest = hips.clone().add(fwd.clone().multiplyScalar(0.5)).add(up.clone().multiplyScalar(0.25)); }
     if (pose === 'whip') { footL = pl.clone().add(up.clone().multiplyScalar(0.35 * k)); footR = pr.clone().add(up.clone().multiplyScalar(0.35 * k)); }
     R.rider.pose({
-      hips, chest, look: chest.clone().add(bodyUp.clone().multiplyScalar(0.75)).add(fwd.clone().multiplyScalar(1.0)).add(right.clone().multiplyScalar(turn * 0.45)),
+      hips, chest, look: chest.clone().add(worldUp.clone().multiplyScalar(0.8)).add(this.track.frame(R.s + 3).flat.clone().setY(0).normalize()).add(right.clone().multiplyScalar(turn * 0.45)),   // the head stays steady and looks down the trail
       handL, handR, footL, footR, grip: pose === 'nohander' ? 1 - k : 1,
       kneePoleL: hips.clone().add(fwd.clone().multiplyScalar(1)).add(right.clone().multiplyScalar(-0.55)),
       kneePoleR: hips.clone().add(fwd.clone().multiplyScalar(1)).add(right.clone().multiplyScalar(0.55)),
@@ -605,6 +662,9 @@ export class Race {
     const lookT = me.air ? me.g.position.clone().addScaledVector(sm.flat, 1.5).add(new THREE.Vector3(0, 0.6, 0)) : me.g.position.clone().lerp(ahead.p.clone().setY(T.surfY(me.s + 6)), 0.45).add(new THREE.Vector3(0, 0.8, 0));
     this.camLook.lerp(lookT, ease(me.air ? 9 : 7));
     const look = this.camLook.clone();
+    // landing: the camera dips with you, plus a little hand-held drift
+    if (this.camKick > 0) { const k = this.camKick; look.y -= k * 0.3; look.x += (Math.random() - 0.5) * k * 0.12; look.y += (Math.random() - 0.5) * k * 0.12; this.camKick = Math.max(0, k - dt * 2.8); }
+    look.x += Math.sin(this.t * 1.3) * 0.025 + Math.sin(this.t * 2.9) * 0.012; look.y += Math.sin(this.t * 1.7) * 0.02;
     if (me.shake > 0) { look.x += (Math.random() - 0.5) * me.shake * 0.08; look.y += (Math.random() - 0.5) * me.shake * 0.08; me.shake -= dt * 2; }
     this.cam.up.set(0, 1, 0).applyAxisAngle(sm.flat, -(me.lean || 0) * 0.18);
     this.cam.lookAt(look);
