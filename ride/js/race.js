@@ -230,7 +230,7 @@ export class Race {
       }
       return mergeGeometries(geos);
     })();
-    const treeM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true });
+    const treeM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     const NT = Math.floor(T.len / 2.6);
     const pines = new THREE.InstancedMesh(pineGeo, treeM, NT), leafy = new THREE.InstancedMesh(leafyGeo, treeM, Math.floor(NT / 3));
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
@@ -317,7 +317,7 @@ export class Race {
     };
     gate(8, 'START', '#1f7ae0'); gate(T.len - 30, 'FINISH', '#d9372a');
     // distant mountains
-    const mtM = new THREE.MeshStandardMaterial({ color: 0x6c7f8c, roughness: 1, flatShading: true });
+    const mtM = new THREE.MeshStandardMaterial({ color: 0x7d8f9c, roughness: 1 });
     for (let k = 0; k < 14; k++) { const m = new THREE.Mesh(new THREE.ConeGeometry(60 + r() * 60, 70 + r() * 80, 6), mtM); const a = r() * 6.28; m.position.set(Math.cos(a) * 420, T.S[Math.floor(T.N / 2)].p.y + 10 + r() * 40, -T.len / 2 + Math.sin(a) * 420); scene.add(m); }
 
     // ---- you and the ghost ----
@@ -600,8 +600,8 @@ export class Race {
       handL, handR, footL, footR, grip: pose === 'nohander' ? 1 - k : 1,
       kneePoleL: hips.clone().add(fwd.clone().multiplyScalar(1)).add(right.clone().multiplyScalar(-0.55)),
       kneePoleR: hips.clone().add(fwd.clone().multiplyScalar(1)).add(right.clone().multiplyScalar(0.55)),
-      elbowPoleL: chest.clone().add(right.clone().multiplyScalar(-1.3)).add(up.clone().multiplyScalar(0.15)),
-      elbowPoleR: chest.clone().add(right.clone().multiplyScalar(1.3)).add(up.clone().multiplyScalar(0.15)),
+      elbowPoleL: chest.clone().add(right.clone().multiplyScalar(-0.7)).add(up.clone().multiplyScalar(-0.3)).add(fwd.clone().multiplyScalar(-0.3)),
+      elbowPoleR: chest.clone().add(right.clone().multiplyScalar(0.7)).add(up.clone().multiplyScalar(-0.3)).add(fwd.clone().multiplyScalar(-0.3)),
       toeL: footL.clone().add(fwd.clone().multiplyScalar(0.2)), toeR: footR.clone().add(fwd.clone().multiplyScalar(0.2))
     });
   }
@@ -655,12 +655,15 @@ export class Race {
     // camera follows you on a soft spring, looking ahead down the track
     const T = this.track, sm = T.frame(me.s), ahead = T.frame(me.s + 6), ease = x => 1 - Math.exp(-dt * x);
     const side = me.air && me.mega ? 5.5 : me.air && me.trick ? 1.8 : 0;
-    const want = me.g.position.clone().addScaledVector(sm.flat, me.mega && me.air ? -2.5 : -4.6).add(new THREE.Vector3(0, 1.9 + (me.air ? (me.mega ? 0.2 : 0.5) : 0), 0)).addScaledVector(sm.right, side - (me.x || 0) * 0.25);
-    if (!this.camInit) { this.cam.position.copy(want); this.camLook = me.g.position.clone(); this.camInit = true; }
-    this.cam.position.lerp(want, ease(me.air ? (me.mega ? 2.5 : 3.5) : 4.5));
-    const minY = Math.max(T.surfY(Math.max(0, me.s - 4.6)), T.surfY(me.s)) + 1.1; if (this.cam.position.y < minY) this.cam.position.y += (minY - this.cam.position.y) * ease(10);
+    const want = me.g.position.clone().addScaledVector(sm.flat, me.mega && me.air ? -2.5 : -3.6).add(new THREE.Vector3(0, 1.55 + (me.air ? (me.mega ? 0.2 : 0.5) : 0), 0)).addScaledVector(sm.right, side - (me.x || 0) * 0.25);
+    // keep the camera's OFFSET from you smooth (not its position), so it never falls behind at speed
+    const offW = want.clone().sub(me.g.position);
+    if (!this.camInit) { this.camOff = offW.clone(); this.camLook = me.g.position.clone(); this.camInit = true; }
+    this.camOff.lerp(offW, ease(me.air ? (me.mega ? 2.5 : 3.5) : 5));
+    this.cam.position.copy(me.g.position).add(this.camOff);
+    const minY = Math.max(T.surfY(Math.max(0, me.s - 3.6)), T.surfY(me.s)) + 1.0; if (this.cam.position.y < minY) { this.camOff.y += minY - this.cam.position.y; this.cam.position.y = minY; }
     const lookT = me.air ? me.g.position.clone().addScaledVector(sm.flat, 1.5).add(new THREE.Vector3(0, 0.6, 0)) : me.g.position.clone().lerp(ahead.p.clone().setY(T.surfY(me.s + 6)), 0.45).add(new THREE.Vector3(0, 0.8, 0));
-    this.camLook.lerp(lookT, ease(me.air ? 9 : 7));
+    this.camLookOff = (this.camLookOff || lookT.clone().sub(me.g.position)).lerp(lookT.clone().sub(me.g.position), ease(me.air ? 9 : 7)); this.camLook = me.g.position.clone().add(this.camLookOff);
     const look = this.camLook.clone();
     // landing: the camera dips with you, plus a little hand-held drift
     if (this.camKick > 0) { const k = this.camKick; look.y -= k * 0.3; look.x += (Math.random() - 0.5) * k * 0.12; look.y += (Math.random() - 0.5) * k * 0.12; this.camKick = Math.max(0, k - dt * 2.8); }

@@ -127,6 +127,12 @@ function dressReal(root, ghost) {
     m.frustumCulled = false; m.castShadow = !ghost; m.receiveShadow = !ghost;
     if (/hair/.test(m.name)) { m.visible = false; return; }     // under the helmet
     m.material = m.material.clone();
+    // the white T-shirt showing under the jacket becomes a dark riding jersey
+    if (/look/.test(m.name) && !ghost) m.material.onBeforeCompile = sh => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        { vec3 c = diffuseColor.rgb; float l = dot(c, vec3(.299, .587, .114)), sa = max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b);
+          diffuseColor.rgb = mix(c, vec3(.035, .04, .05), smoothstep(.42, .6, l) * (1. - smoothstep(.08, .16, sa))); }`);
+    };
     if (ghost) ghostify(m.material);
   });
   return root;
