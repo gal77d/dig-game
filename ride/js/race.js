@@ -522,13 +522,14 @@ export class Race {
     const bb = R.tg.localToWorld(BIKE_DIMS.BB.clone());
     const comp = Math.max(0, R.compress || 0), fast = Math.min(1, R.v / 16);
     const crouch = 0.06 + comp * 0.2 + fast * 0.05 + (R.air ? 0.03 : 0) + (R.pedalling ? Math.abs(Math.sin(R.pedal)) * 0.02 : 0);
-    // the body stays more upright than the bike in a turn and pushes the bike down
+    // the body leans into the turn with the bike (a touch less), hips stay over the bike
     const lean = R.lean || 0, worldUp = new THREE.Vector3(0, 1, 0);
-    const bodyUp = up.clone().lerp(worldUp, R.air ? 0.1 : 0.45).normalize();
+    const bodyUp = up.clone().lerp(worldUp, R.air ? 0.05 : 0.12).normalize();
+    const turn = Math.max(-1, Math.min(1, lean * 1.6 + (R.steer || 0) * 3));     // which way we're turning
     // attack position: standing on level pedals, hips back over the rear wheel, flat back, elbows and knees out, head up
     const breathe = Math.sin(this.t * 2.2 + (R === this.me ? 0 : 1)) * 0.006;
-    let hips = bb.clone().add(bodyUp.clone().multiplyScalar(0.64 - crouch + breathe)).add(fwd.clone().multiplyScalar(-0.15 - comp * 0.07 + (R.air ? -0.03 : 0))).add(right.clone().multiplyScalar(-lean * 0.1));
-    let chest = hips.clone().add(bodyUp.clone().multiplyScalar(0.31 - fast * 0.03)).add(fwd.clone().multiplyScalar(0.5 + fast * 0.04)).add(right.clone().multiplyScalar(-lean * 0.05));
+    let hips = bb.clone().add(bodyUp.clone().multiplyScalar(0.8 - crouch * 1.4 + breathe)).add(fwd.clone().multiplyScalar(-0.2 - comp * 0.08 + (R.air ? -0.03 : 0))).add(right.clone().multiplyScalar(turn * 0.03));
+    let chest = hips.clone().add(bodyUp.clone().multiplyScalar(0.27 - fast * 0.03)).add(fwd.clone().multiplyScalar(0.43 + fast * 0.04)).add(right.clone().multiplyScalar(turn * 0.1));
     const gl = w(b.grips[0]), gr = w(b.grips[1]);
     let handL = gl, handR = gr;
     const pl = w(b.pedals[0]).add(up.clone().multiplyScalar(0.03)), pr = w(b.pedals[1]).add(up.clone().multiplyScalar(0.03));
@@ -538,7 +539,7 @@ export class Race {
     if (pose === 'superman') { footL = pl.clone().lerp(hips.clone().add(fwd.clone().multiplyScalar(-1.0)).add(up.clone().multiplyScalar(0.25)).add(right.clone().multiplyScalar(-0.1)), k); footR = pr.clone().lerp(hips.clone().add(fwd.clone().multiplyScalar(-1.0)).add(up.clone().multiplyScalar(0.3)).add(right.clone().multiplyScalar(0.1)), k); hips.add(up.clone().multiplyScalar(0.28 * k)).add(fwd.clone().multiplyScalar(-0.2 * k)); chest = hips.clone().add(fwd.clone().multiplyScalar(0.5)).add(up.clone().multiplyScalar(0.25)); }
     if (pose === 'whip') { footL = pl.clone().add(up.clone().multiplyScalar(0.35 * k)); footR = pr.clone().add(up.clone().multiplyScalar(0.35 * k)); }
     R.rider.pose({
-      hips, chest, look: chest.clone().add(worldUp.clone().multiplyScalar(0.75)).add(fwd.clone().multiplyScalar(1.0)),
+      hips, chest, look: chest.clone().add(bodyUp.clone().multiplyScalar(0.75)).add(fwd.clone().multiplyScalar(1.0)).add(right.clone().multiplyScalar(turn * 0.45)),
       handL, handR, footL, footR, grip: pose === 'nohander' ? 1 - k : 1,
       kneePoleL: hips.clone().add(fwd.clone().multiplyScalar(1)).add(right.clone().multiplyScalar(-0.55)),
       kneePoleR: hips.clone().add(fwd.clone().multiplyScalar(1)).add(right.clone().multiplyScalar(0.55)),
