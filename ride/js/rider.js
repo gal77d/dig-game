@@ -149,11 +149,11 @@ export function makeRider(look = 'rider', ghost = false) {
     let headMesh = null; hero.traverse(m => { if (m.isMesh && /Head/.test(m.name) && !/Hair|wear/.test(m.name)) headMesh = headMesh || m; });
     const hb = new THREE.Box3().setFromObject(headMesh || B.Head), size = hb.getSize(new THREE.Vector3()), cen = hb.getCenter(new THREE.Vector3());
     const shellTex = (() => { const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
-      g.fillStyle = ghost ? '#9fe6ff' : '#d9372a'; g.fillRect(0, 0, 512, 256);
-      g.fillStyle = '#111418'; g.fillRect(0, 150, 512, 40); g.fillStyle = '#f2f2f2'; g.fillRect(0, 140, 512, 10); g.fillRect(0, 190, 512, 6);
-      g.fillStyle = '#111418'; for (let i = 0; i < 6; i++) { g.beginPath(); g.moveTo(80 + i * 60, 40); g.lineTo(110 + i * 60, 40); g.lineTo(95 + i * 60, 110); g.fill(); }
+      g.fillStyle = ghost ? '#9fe6ff' : '#141619'; g.fillRect(0, 0, 512, 256);
+      g.fillStyle = '#2a2d33'; g.fillRect(0, 150, 512, 40); g.fillStyle = '#9aa0a8'; g.fillRect(0, 142, 512, 6); g.fillRect(0, 192, 512, 4);
+      g.fillStyle = '#2a2d33'; for (let i = 0; i < 6; i++) { g.beginPath(); g.moveTo(80 + i * 60, 40); g.lineTo(110 + i * 60, 40); g.lineTo(95 + i * 60, 110); g.fill(); }
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
-    const shellM = new THREE.MeshPhysicalMaterial({ map: shellTex, roughness: 0.3, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.1 });
+    const shellM = new THREE.MeshPhysicalMaterial({ map: shellTex, roughness: 0.35, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.12 });
     const blackM = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.6 });
     const lensM = new THREE.MeshPhysicalMaterial({ color: 0xff8a2a, metalness: 0.9, roughness: 0.05, clearcoat: 1, iridescence: 0.6 });
     const frameM = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.5 });
